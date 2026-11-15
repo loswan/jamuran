@@ -818,24 +818,32 @@ export const JamathGame: React.FC = () => {
       const deltaTime = isPausedRef.current ? 0 : actualDelta;
 
       const { width: w, height: h } = viewportSizeRef.current;
+      if (w <= 0 || h <= 0) {
+        animationFrameId = requestAnimationFrame(loop);
+        return;
+      }
+
       const isLandscape = w > h;
 
       ctx.clearRect(0, 0, w, h);
 
       // Compact header offset in landscape
       const topOffset = isLandscape ? Math.max(38, Math.min(48, h * 0.12)) : 52;
-      const availH = h - topOffset;
+      const availH = Math.max(1, h - topOffset);
       const centerX = w / 2;
       const centerY = topOffset + availH * 0.5;
 
       // Sizing adapted to landscape screen height while preserving element proportions
-      const arenaH = Math.min(availH * 0.94, 680);
-      const arenaW = Math.min(w * 0.95, isLandscape ? Math.min(arenaH * 2.0, w - 32) : 720);
+      const arenaH = Math.max(24, Math.min(availH * 0.94, 680));
+      const arenaW = Math.max(
+        24,
+        Math.min(w * 0.95, isLandscape ? Math.min(arenaH * 2.0, Math.max(24, w - 32)) : 720)
+      );
       const arenaX = centerX - arenaW / 2;
       const arenaY = centerY - arenaH / 2;
 
-      const mushroomSize = Math.min(arenaW * 0.18, arenaH * 0.22);
-      const circleRadius = Math.min(arenaW * 0.34, arenaH * 0.36);
+      const mushroomSize = Math.max(0, Math.min(arenaW * 0.18, arenaH * 0.22));
+      const circleRadius = Math.max(0, Math.min(arenaW * 0.34, arenaH * 0.36));
 
       // Draw Alun-Alun Courtyard Lawn
       drawCourtyard(ctx, arenaX, arenaY, arenaW, arenaH, w, h);
@@ -1378,9 +1386,11 @@ function drawCourtyard(
   viewportH: number
 ) {
   ctx.fillStyle = '#112925';
-  ctx.fillRect(0, 0, viewportW, viewportH);
+  ctx.fillRect(0, 0, Math.max(0, viewportW), Math.max(0, viewportH));
 
-  const radius = Math.min(w, h) * 0.06;
+  if (w <= 0 || h <= 0) return;
+
+  const radius = Math.max(0, Math.min(w, h) * 0.06);
   ctx.fillStyle = '#79b85b';
   ctx.strokeStyle = '#f4d7a1';
   ctx.lineWidth = 6;
@@ -1389,17 +1399,21 @@ function drawCourtyard(
   ctx.fill();
   ctx.stroke();
 
-  ctx.strokeStyle = 'rgba(255, 241, 199, 0.22)';
-  ctx.lineWidth = 2.5;
-  ctx.beginPath();
-  ctx.roundRect(x + 12, y + 12, w - 24, h - 24, radius * 0.8);
-  ctx.stroke();
+  if (w > 24 && h > 24) {
+    ctx.strokeStyle = 'rgba(255, 241, 199, 0.22)';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.roundRect(x + 12, y + 12, w - 24, h - 24, Math.max(0, radius * 0.8));
+    ctx.stroke();
+  }
 
-  const cornerOffset = 36;
-  drawKawungMotif(ctx, x + cornerOffset, y + cornerOffset);
-  drawKawungMotif(ctx, x + w - cornerOffset, y + cornerOffset);
-  drawKawungMotif(ctx, x + cornerOffset, y + h - cornerOffset);
-  drawKawungMotif(ctx, x + w - cornerOffset, y + h - cornerOffset);
+  if (w > 80 && h > 80) {
+    const cornerOffset = 36;
+    drawKawungMotif(ctx, x + cornerOffset, y + cornerOffset);
+    drawKawungMotif(ctx, x + w - cornerOffset, y + cornerOffset);
+    drawKawungMotif(ctx, x + cornerOffset, y + h - cornerOffset);
+    drawKawungMotif(ctx, x + w - cornerOffset, y + h - cornerOffset);
+  }
 }
 
 function drawKawungMotif(ctx: CanvasRenderingContext2D, cx: number, cy: number) {
@@ -1419,6 +1433,7 @@ function drawKawungMotif(ctx: CanvasRenderingContext2D, cx: number, cy: number) 
 }
 
 function drawCenterMushroom(ctx: CanvasRenderingContext2D, cx: number, cy: number, size: number) {
+  if (size <= 0) return;
   const capW = size * 1.5;
   const capH = size * 0.8;
   const stemW = size * 0.5;
@@ -1429,7 +1444,7 @@ function drawCenterMushroom(ctx: CanvasRenderingContext2D, cx: number, cy: numbe
   ctx.strokeStyle = '#5a321f';
   ctx.lineWidth = Math.max(2.5, size * 0.04);
   ctx.beginPath();
-  ctx.roundRect(cx - stemW / 2, cy - stemH * 0.15, stemW, stemH, size * 0.12);
+  ctx.roundRect(cx - stemW / 2, cy - stemH * 0.15, stemW, stemH, Math.max(0, size * 0.12));
   ctx.fill();
   ctx.stroke();
 
@@ -1610,7 +1625,7 @@ function drawCircleParticipants(
       serverRoomState && Object.values(serverRoomState.groups)[index]
         ? Object.values(serverRoomState.groups)[index].name
         : npc.name;
-    ctx.fillText(label, npc.x, npc.y + charH * 0.54);
+    drawArenaLabelText(ctx, label, npc.x, npc.y + charH * 0.54, '#fff1c7', 'bold 9px Arial');
   });
 
   // Central Pancer (Pancer is in center and does not hold hands with the outer circle)
@@ -1665,13 +1680,13 @@ function drawCircleParticipants(
     actionElapsed: pancerElapsed
   });
 
-  ctx.fillStyle = '#ffd166';
-  ctx.font = 'bold 10px Arial';
-  ctx.textAlign = 'center';
-  ctx.fillText(
+  drawArenaLabelText(
+    ctx,
     pancerGroup ? `PANCER (${pancerGroup.name})` : 'PANCER',
     st.pancer.x,
-    st.pancer.y + charH * 0.54
+    st.pancer.y + charH * 0.54,
+    '#ffd166',
+    'bold 10px Arial'
   );
 
   // Player
@@ -1689,10 +1704,35 @@ function drawCircleParticipants(
     highlightRing: true
   });
 
-  ctx.fillStyle = '#ffd166';
-  ctx.font = 'bold 10px Arial';
+  drawArenaLabelText(
+    ctx,
+    `Kamu (${st.playerProfile.name})`,
+    st.player.x,
+    st.player.y + charH * 0.54,
+    '#ffd166',
+    'bold 10px Arial'
+  );
+}
+
+function drawArenaLabelText(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  x: number,
+  y: number,
+  fillStyle: string,
+  font: string
+) {
+  ctx.save();
+  ctx.translate(x, y);
+  const m = ctx.getTransform();
+  if (m.a * m.d - m.b * m.c < 0) {
+    ctx.scale(-1, 1);
+  }
+  ctx.fillStyle = fillStyle;
+  ctx.font = font;
   ctx.textAlign = 'center';
-  ctx.fillText(`Kamu (${st.playerProfile.name})`, st.player.x, st.player.y + charH * 0.54);
+  ctx.fillText(text, 0, 0);
+  ctx.restore();
 }
 
 function drawPancerCommandDialog(

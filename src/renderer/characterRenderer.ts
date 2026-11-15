@@ -212,6 +212,31 @@ export function drawVectorCharacter(
 }
 
 /**
+ * Renders character-attached Canvas text in normal left-to-right orientation,
+ * even when the parent character context is horizontally mirrored via ctx.scale(-1, 1).
+ */
+function drawCharacterLabelText(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  x: number,
+  y: number,
+  fillStyle: string,
+  font: string
+) {
+  ctx.save();
+  ctx.translate(x, y);
+  const m = ctx.getTransform();
+  if (m.a * m.d - m.b * m.c < 0) {
+    ctx.scale(-1, 1);
+  }
+  ctx.fillStyle = fillStyle;
+  ctx.font = font;
+  ctx.textAlign = 'center';
+  ctx.fillText(text, 0, 0);
+  ctx.restore();
+}
+
+/**
  * Standard body rendering with 4 directions
  */
 function renderStandardBody(
@@ -642,11 +667,8 @@ function renderGagakPose(
   // HEAD & HAIR / BLANGKON
   renderHead(ctx, character, boyTheme, girlTheme, 0, w, h, adjustedCy);
 
-  // Speech / Sound indicator above head
-  ctx.fillStyle = '#ffd166';
-  ctx.font = 'bold 12px Arial';
-  ctx.textAlign = 'center';
-  ctx.fillText("Gaok-gaok! 🦅", 0, adjustedCy - h * 0.52);
+  // Speech / Sound indicator above head (always normal left-to-right)
+  drawCharacterLabelText(ctx, "Gaok-gaok! 🦅", 0, adjustedCy - h * 0.52, '#ffd166', 'bold 12px Arial');
 
   ctx.restore();
 }
@@ -701,11 +723,8 @@ function renderKethekPose(
   // Head with funny grin
   renderHead(ctx, character, boyTheme, girlTheme, 0, w, h, cy + scratchBounce);
 
-  // Floating monkey text indicator
-  ctx.fillStyle = '#ffd166';
-  ctx.font = 'bold 12px Arial';
-  ctx.textAlign = 'center';
-  ctx.fillText("U-u.. A-a! 🐒", 0, cy - h * 0.52);
+  // Floating monkey text indicator (always normal left-to-right)
+  drawCharacterLabelText(ctx, "U-u.. A-a! 🐒", 0, cy - h * 0.52, '#ffd166', 'bold 12px Arial');
 
   ctx.restore();
 }
@@ -765,10 +784,7 @@ function renderGagangPose(
 
   renderHead(ctx, character, boyTheme, girlTheme, 0, w, h, cy);
 
-  ctx.fillStyle = '#ffd166';
-  ctx.font = 'bold 12px Arial';
-  ctx.textAlign = 'center';
-  ctx.fillText("Tahan 1 Kaki! 🌿", 0, cy - h * 0.52);
+  drawCharacterLabelText(ctx, "Tahan 1 Kaki! 🌿", 0, cy - h * 0.52, '#ffd166', 'bold 12px Arial');
 
   ctx.restore();
 }
@@ -822,10 +838,7 @@ function renderPayungPose(
   ctx.fill();
   ctx.stroke();
 
-  ctx.fillStyle = '#ffd166';
-  ctx.font = 'bold 12px Arial';
-  ctx.textAlign = 'center';
-  ctx.fillText("Payung Mengembang! ☂️", 0, cy - h * 0.62);
+  drawCharacterLabelText(ctx, "Payung Mengembang! ☂️", 0, cy - h * 0.62, '#ffd166', 'bold 12px Arial');
 
   ctx.restore();
 }
@@ -872,10 +885,7 @@ function renderMejaKursiPose(
 
   renderHead(ctx, character, boyTheme, girlTheme, 0, w, h, squatY);
 
-  ctx.fillStyle = '#ffd166';
-  ctx.font = 'bold 12px Arial';
-  ctx.textAlign = 'center';
-  ctx.fillText("Meja & Kursi! 🪑", 0, squatY - h * 0.5);
+  drawCharacterLabelText(ctx, "Meja & Kursi! 🪑", 0, squatY - h * 0.5, '#ffd166', 'bold 12px Arial');
 
   ctx.restore();
 }
@@ -938,10 +948,7 @@ function renderCorrectCelebration(
     ctx.fill();
   }
 
-  ctx.fillStyle = '#b5d48c';
-  ctx.font = 'bold 14px Arial';
-  ctx.textAlign = 'center';
-  ctx.fillText("LERES! (BENAR!) ⭐", 0, jumpCy - h * 0.52);
+  drawCharacterLabelText(ctx, "LERES! (BENAR!) ⭐", 0, jumpCy - h * 0.52, '#b5d48c', 'bold 14px Arial');
 
   ctx.restore();
 }
@@ -991,10 +998,7 @@ function renderWrongReaction(
   ctx.ellipse(w * 0.22, cy - h * 0.32, 3, 5, 0.3, 0, Math.PI * 2);
   ctx.fill();
 
-  ctx.fillStyle = '#ffd166';
-  ctx.font = 'bold 13px Arial';
-  ctx.textAlign = 'center';
-  ctx.fillText("Coba Lagi Yuk! 🤔", 0, cy - h * 0.52);
+  drawCharacterLabelText(ctx, "Coba Lagi Yuk! 🤔", 0, cy - h * 0.52, '#ffd166', 'bold 13px Arial');
 
   ctx.restore();
 }
