@@ -1,0 +1,45 @@
+name: Auto Deploy JAMATH
+
+on:
+  push:
+    branches:
+      - main
+
+concurrency:
+  group: deploy-jamuran
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: self-hosted
+    steps:
+      - name: Sync & Build in /www/wwwroot/jamuran
+        shell: bash
+        run: |
+          set -e
+          TARGET="/www/wwwroot/jamuran"
+
+          git config --global --add safe.directory "$TARGET"
+          cd "$TARGET"
+
+          git fetch origin main
+          git reset --hard origin/main
+
+          # Jaga agar script start tetap memakai tsx jika repo belum memuatnya
+          node -e 'const fs=require("fs"),p=JSON.parse(fs.readFileSync("package.json","utf8"));p.scripts.start="NODE_ENV=production tsx server.ts";fs.writeFileSync("package.json",JSON.stringify(p,null,2)+"\n")'
+
+          npm install --legacy-peer-deps
+          npm run build
+          chown -R www:www "$TARGET"
+
+      - name: Restart Node service
+        shell: bash
+        run: |
+          set -e
+          # Sesuaikan dengan cara kamu menjalankan jamuran:
+          # Jika pakai PM2:
+          if command -v pm2 >/dev/null 2>&1 && pm2 describe jamuran >/dev/null 2>&1; then
+            pm2 restart jamuran --update-env
+          elif [ -x /www/server/panel/pyenv/bin/python ] && [ -f /www/server/panel/script/node_project.py ]; then
+            echo "Cek CLI aaPanel Node project atau restart manual jika perlu"
+          fi
