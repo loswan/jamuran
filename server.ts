@@ -320,7 +320,7 @@ function finalizeChallengeRound(roomCode: string, isLegacySubmission: boolean) {
   const timer = setTimeout(() => {
     feedbackTimers.delete(roomCode);
     resumeJamuranAfterFeedback(roomCode);
-  }, 3500);
+  }, 3000);
   feedbackTimers.set(roomCode, timer);
 }
 

@@ -97,7 +97,7 @@ export const GameHeader: React.FC<GameHeaderProps> = ({
   onOpenHelp
 }) => {
   return (
-    <header className="absolute top-0 left-0 right-0 z-20 flex items-center justify-between px-safe py-1 sm:py-2 bg-[#183d38]/95 backdrop-blur-md border-b border-[#f4d7a1]/25 text-slate-100 box-border">
+    <header className="absolute top-0 left-0 right-0 z-20 flex items-center justify-between px-safe py-1 sm:py-1.5 bg-[#183d38]/95 backdrop-blur-md border-b border-[#f4d7a1]/25 text-slate-100 box-border">
       {/* Brand & Mode Tag */}
       <div className="flex items-center gap-2">
         <button
@@ -144,9 +144,9 @@ export const GameHeader: React.FC<GameHeaderProps> = ({
             <span className="font-bold text-[#ffd166]">{roundNumber}</span>
           </div>
 
-          <div className="px-2 py-1 bg-[#0f2824] hover:bg-[#1b433b] rounded-[10px] border border-[#f4d7a1]/40 flex items-center gap-1 box-border">
+          <div className="px-2 py-0.5 sm:py-1 bg-[#0f2824] hover:bg-[#1b433b] rounded-[10px] border border-[#f4d7a1]/40 flex items-center gap-1 box-border">
             <span className="text-slate-400 mr-0.5 text-[10px]">Skor:</span>
-            <span className="font-bold text-[#b5d48c]">{score}</span>
+            <span className="font-bold text-[#b5d48c] tabular-nums">{score}</span>
             <span className="text-[9px] text-[#ffd166] ml-0.5">▼</span>
           </div>
         </button>
@@ -292,6 +292,9 @@ export interface MathQuestionPanelProps {
   hasSubmitted?: boolean;
   submittedGroupCount?: number;
   totalEligibleGroups?: number;
+  pointsEarned?: number;
+  autoAdvanceSeconds?: number | null;
+  winnerLabel?: string;
 }
 
 const SpeedTimerStrip: React.FC<{
@@ -317,9 +320,9 @@ const SpeedTimerStrip: React.FC<{
   const progressPct = Math.max(0, Math.min(100, (turnTimeRemaining / Math.max(1, maxTurnTime)) * 100));
 
   return (
-    <div className="mb-1.5 flex flex-col gap-1 shrink-0">
+    <div className="flex flex-col gap-0.5 shrink-0">
       <div
-        className={`flex items-center justify-between gap-1.5 px-2 py-1 rounded-[8px] border text-[10px] sm:text-[11px] font-bold transition-colors ${
+        className={`flex items-center justify-between gap-1.5 px-2 py-0.5 rounded-[7px] border text-[10px] sm:text-[11px] font-bold transition-colors ${
           isFastZone
             ? 'bg-[#ffd166]/20 border-[#ffd166] text-[#ffd166]'
             : isMediumZone
@@ -387,7 +390,10 @@ export const MathQuestionPanel: React.FC<MathQuestionPanelProps> = ({
   isChallengeActive = false,
   hasSubmitted = false,
   submittedGroupCount = 0,
-  totalEligibleGroups = 0
+  totalEligibleGroups = 0,
+  pointsEarned,
+  autoAdvanceSeconds = null,
+  winnerLabel
 }) => {
   if (!richQuestion && !question) return null;
 
@@ -414,7 +420,15 @@ export const MathQuestionPanel: React.FC<MathQuestionPanelProps> = ({
   ) : undefined;
 
   return (
-    <div className="w-full h-full flex flex-col justify-between p-2.5 sm:p-3.5 bg-[#183d38]/95 backdrop-blur-md rounded-[16px] border-[1.5px] border-[#f4d7a1]/60 shadow-xl overflow-y-auto box-border text-[#fff1c7]">
+    <div
+      className={`w-full ${
+        feedbackStatus ? 'max-w-5xl' : 'max-w-4xl'
+      } mx-auto max-h-full flex flex-col justify-between gap-1 p-2 sm:px-3.5 sm:py-2.5 bg-[#183d38]/95 backdrop-blur-md rounded-[14px] border-[1.5px] ${
+        feedbackStatus === 'wrong'
+          ? 'border-[#d95d39]/90 animate-wrong-feedback'
+          : 'border-[#f4d7a1]/60'
+      } shadow-2xl overflow-y-auto box-border text-[#fff1c7]`}
+    >
       <QuestionCardRenderer
         question={richQuestion}
         legacyQuestion={question}
@@ -426,6 +440,9 @@ export const MathQuestionPanel: React.FC<MathQuestionPanelProps> = ({
         feedbackStatus={feedbackStatus}
         feedbackCorrect={feedbackCorrect}
         feedbackWrong={feedbackWrong}
+        pointsEarned={pointsEarned}
+        autoAdvanceSeconds={autoAdvanceSeconds}
+        winnerLabel={winnerLabel}
       />
     </div>
   );
@@ -537,23 +554,29 @@ export interface RetryBannerProps {
 }
 
 export const RetryBanner: React.FC<RetryBannerProps> = ({
-  message = 'Belum tepat! Perhatikan pergeseran di garis bilangan.',
+  message = 'Perhatikan pembahasan di atas, lalu coba lagi!',
   onRetry
 }) => {
   return (
-    <div className="w-full flex justify-center items-center py-1 sm:py-1.5 px-safe bg-[#0f2824]/95 border-t border-[#f4d7a1]/25 box-border flex-shrink-0 z-20">
-      <div className="flex items-center gap-3 px-3 py-1.5 bg-[#183d38]/95 backdrop-blur-md rounded-[12px] sm:rounded-[16px] border border-amber-400 shadow-lg box-border">
-        <span className="text-xs text-[#ffd166] font-semibold">{message}</span>
-        <button
-          onClick={() => {
-            playUIClick();
-            onRetry();
-          }}
-          className="h-8 px-4 bg-[#d95d39] hover:bg-[#c04a28] active:scale-95 text-[#fff1c7] font-bold rounded-[10px] border border-[#f4d7a1] shadow text-xs flex items-center gap-1.5 cursor-pointer"
-        >
-          <RotateCcw className="w-3.5 h-3.5" /> Coba Lagi
-        </button>
+    <div className="w-full max-w-5xl mx-auto mt-1.5 sm:mt-2 shrink-0 flex items-center justify-between gap-2 sm:gap-3 px-3 py-1.5 sm:px-4 sm:py-2 bg-[#3c1910]/95 backdrop-blur-md rounded-[12px] border-[1.5px] border-[#d95d39]/85 shadow-xl box-border">
+      <div className="flex items-center gap-2 min-w-0">
+        <span className="px-1.5 py-0.5 rounded-[5px] bg-[#d95d39] text-[#fff1c7] text-[10px] font-black uppercase tracking-wider shrink-0">
+          ✗ Salah
+        </span>
+        <span className="text-[11px] sm:text-xs text-[#ffe5dc] font-semibold leading-snug truncate">
+          {message}
+        </span>
       </div>
+      <button
+        type="button"
+        onClick={() => {
+          playUIClick();
+          onRetry();
+        }}
+        className="min-h-[34px] sm:min-h-[36px] px-3.5 sm:px-4 bg-[#d95d39] hover:bg-[#e56e4b] active:scale-95 text-[#fff1c7] font-extrabold rounded-[10px] border border-[#ffd166]/80 shadow text-xs flex items-center gap-1.5 cursor-pointer shrink-0 whitespace-nowrap transition-all"
+      >
+        <RotateCcw className="w-3.5 h-3.5" /> Coba Lagi
+      </button>
     </div>
   );
 };

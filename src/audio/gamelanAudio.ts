@@ -357,8 +357,9 @@ export class GamelanAudioEngine {
   }
 
   /**
-   * Wrong Answer: Gentle Kendang thud with soft descending Slendro tone
-   * Culturally authentic, encouraging, and clear without harsh electronic noise.
+   * Wrong Answer: Crisp, ear-friendly quiz buzzer ("Tet-tot!") using Web Audio API.
+   * Plays two short descending sawtooth/square pulses through a warm lowpass filter
+   * so it feels unmistakable and playful without harsh shrillness.
    */
   public playWrong() {
     if (this.isMuted) return;
@@ -368,37 +369,67 @@ export class GamelanAudioEngine {
     const ctx = this.ctx;
     const now = ctx.currentTime;
 
-    // Kendang thud
-    this.playKendang('dhung', 0);
+    const playBuzzTone = (
+      startOffset: number,
+      duration: number,
+      startFreq: number,
+      endFreq: number,
+      filterStart: number,
+      filterEnd: number,
+      peakGain: number
+    ) => {
+      const t0 = now + startOffset;
+      const t1 = t0 + duration;
 
-    // Soft muted descending tone (triangle wave through lowpass filter)
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    const filter = ctx.createBiquadFilter();
+      const oscSaw = ctx.createOscillator();
+      const oscSq = ctx.createOscillator();
+      const mixGainSaw = ctx.createGain();
+      const mixGainSq = ctx.createGain();
+      const filter = ctx.createBiquadFilter();
+      const masterGain = ctx.createGain();
 
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(SLENDRO.LU, now);
-    osc.frequency.exponentialRampToValueAtTime(SLENDRO.JI * 0.75, now + 0.38);
+      oscSaw.type = 'sawtooth';
+      oscSaw.frequency.setValueAtTime(startFreq, t0);
+      oscSaw.frequency.exponentialRampToValueAtTime(endFreq, t1);
 
-    filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(450, now);
+      oscSq.type = 'square';
+      oscSq.frequency.setValueAtTime(startFreq * 0.985, t0);
+      oscSq.frequency.exponentialRampToValueAtTime(endFreq * 0.985, t1);
 
-    gain.gain.setValueAtTime(0, now);
-    gain.gain.linearRampToValueAtTime(0.2, now + 0.02);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.4);
+      mixGainSaw.gain.setValueAtTime(0.68, t0);
+      mixGainSq.gain.setValueAtTime(0.28, t0);
 
-    osc.connect(filter);
-    filter.connect(gain);
-    gain.connect(ctx.destination);
+      filter.type = 'lowpass';
+      filter.Q.setValueAtTime(1.8, t0);
+      filter.frequency.setValueAtTime(filterStart, t0);
+      filter.frequency.exponentialRampToValueAtTime(filterEnd, t1);
 
-    osc.start(now);
-    osc.stop(now + 0.42);
+      masterGain.gain.setValueAtTime(0.0001, t0);
+      masterGain.gain.linearRampToValueAtTime(peakGain, t0 + 0.012);
+      masterGain.gain.setValueAtTime(peakGain * 0.9, Math.max(t0 + 0.02, t1 - 0.045));
+      masterGain.gain.exponentialRampToValueAtTime(0.0001, t1);
 
-    // Delayed soft kendang rim tap
-    window.setTimeout(() => {
-      if (!this.ctx || this.isMuted) return;
-      this.playKendang('tong', 0);
-    }, 180);
+      oscSaw.connect(mixGainSaw);
+      oscSq.connect(mixGainSq);
+      mixGainSaw.connect(filter);
+      mixGainSq.connect(filter);
+      filter.connect(masterGain);
+      masterGain.connect(ctx.destination);
+
+      oscSaw.start(t0);
+      oscSq.start(t0);
+      oscSaw.stop(t1 + 0.02);
+      oscSq.stop(t1 + 0.02);
+    };
+
+    // Pulse 1: "Tet!" (short crisp higher buzz)
+    playBuzzTone(0, 0.13, 224, 206, 980, 540, 0.2);
+
+    // Pulse 2: "Tot!" (slightly longer descending lower buzz)
+    playBuzzTone(0.175, 0.28, 162, 134, 820, 360, 0.22);
+
+    // Subtle soft kendang thump to blend with Jamath theme
+    this.playKendang('dhung', 0.175);
   }
 
   /**

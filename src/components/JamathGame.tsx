@@ -32,9 +32,9 @@ import { ModeSelectModal } from './ModeSelectModal';
 import { RoomJoinCreateModal } from './RoomJoinCreateModal';
 import { LobbyView } from './LobbyView';
 import { OrientationPrompt } from './OrientationPrompt';
-import { MathSuccessTransition } from './MathSuccessTransition';
 import { ScoreboardBadge } from './ScoreboardBadge';
 import { MainMenuOverlay } from './MainMenuOverlay';
+import { MathSuccessTransition } from './MathSuccessTransition';
 import { PauseOverlay } from './PauseOverlay';
 import { LeaderboardModal } from './LeaderboardModal';
 import {
@@ -42,7 +42,6 @@ import {
   GameHeader,
   RotationPaddles,
   MathQuestionPanel,
-  MathControlDock,
   RetryBanner,
   TurnNominationModal
 } from './GameComponents';
@@ -118,6 +117,7 @@ export const JamathGame: React.FC = () => {
   const [lastScoreBreakdown, setLastScoreBreakdown] = useState<ScoreBreakdown | null>(null);
   const [challengeElapsedSeconds, setChallengeElapsedSeconds] = useState<number>(0);
   const [challengeMaxTurnTime, setChallengeMaxTurnTime] = useState<number>(45);
+  const [feedbackAutoAdvanceSec, setFeedbackAutoAdvanceSec] = useState<number | null>(null);
   const [singleFastAnswerCount, setSingleFastAnswerCount] = useState<number>(0);
   const [showEndGameConfirm, setShowEndGameConfirm] = useState<boolean>(false);
   const challengeLocalAnchorRef = useRef<{ elapsedAtSync: number; syncedAtMs: number } | null>(null);
@@ -350,17 +350,32 @@ export const JamathGame: React.FC = () => {
           currentChallengeQuestionRef.current = roomState.currentQuestion;
         }
 
-        // Celebrate on correct with screen transition
+        // Celebrate on correct (or play buzzer if this player's own group got it wrong while another group won)
         if (isPhaseChange && roomState.phase === 'FEEDBACK_CORRECT') {
-          setSolvedQuestion(currentChallengeQuestionRef.current || roomState.currentQuestion);
-          audioManager.playCorrect();
-          spawnConfetti();
-          spawnVictorySparkles();
+          const pid = roomState.players[stateRef.current.playerProfile.id]
+            ? stateRef.current.playerProfile.id
+            : multiplayerService.getPlayerId();
+          const myGid =
+            roomState.players[pid]?.groupId ??
+            Object.values(roomState.groups).find((g) => g.memberIds.includes(pid))?.id;
+          const myRes = myGid
+            ? roomState.lastRoundResults?.find((r) => r.groupId === myGid)
+            : undefined;
+          if (myRes && !myRes.isCorrect) {
+            setSolvedQuestion(null);
+            audioManager.playWrong();
+          } else {
+            setSolvedQuestion(currentChallengeQuestionRef.current || roomState.currentQuestion);
+            audioManager.playCorrect();
+            spawnConfetti();
+            spawnVictorySparkles();
+          }
         } else if (isPhaseChange && roomState.phase === 'FEEDBACK_WRONG') {
+          setSolvedQuestion(null);
           audioManager.playWrong();
         } else if (isPhaseChange && roomState.phase === 'FINAL_LEADERBOARD') {
-          setShowEndGameConfirm(false);
           setSolvedQuestion(null);
+          setShowEndGameConfirm(false);
           setLastScoreBreakdown(null);
           spawnConfetti();
           spawnVictorySparkles();
@@ -425,6 +440,29 @@ export const JamathGame: React.FC = () => {
     return () => window.clearInterval(interval);
   }, [gameState, challengeMaxTurnTime]);
 
+  // Smooth countdown indicator inside the unified PEMBAHASAN banner during auto-advance
+  useEffect(() => {
+    const shouldAutoAdvance =
+      gameState === 'FEEDBACK_CORRECT' ||
+      (gameMode === 'GROUP' && gameState === 'FEEDBACK_WRONG');
+    if (!shouldAutoAdvance) {
+      setFeedbackAutoAdvanceSec(null);
+      return;
+    }
+    const durationSec = 3;
+    const startedAt = performance.now();
+    setFeedbackAutoAdvanceSec(durationSec);
+    const interval = window.setInterval(() => {
+      if (isPausedRef.current) return;
+      const remaining = Math.max(
+        0,
+        Math.ceil(durationSec - (performance.now() - startedAt) / 1000)
+      );
+      setFeedbackAutoAdvanceSec(remaining);
+    }, 250);
+    return () => window.clearInterval(interval);
+  }, [gameState, gameMode]);
+
   // Audio mute toggle
   const toggleMute = useCallback(() => {
     const muted = audioManager.toggleMute();
@@ -475,6 +513,7 @@ export const JamathGame: React.FC = () => {
       setServerRoomState(null);
     }
     setAppScreen('GAME');
+    setSolvedQuestion(null);
     setShowEndGameConfirm(false);
     stateRef.current.gameState = 'MENU';
     setGameState('MENU');
@@ -645,6 +684,7 @@ export const JamathGame: React.FC = () => {
     st.lastFeedbackMessage = null;
     setActiveRichQuestion(st.currentRichQuestion);
     setLastFeedbackMessage(null);
+    setSolvedQuestion(null);
 
     st.player.angle = -Math.PI / 2;
     st.player.isMoving = false;
@@ -754,7 +794,6 @@ export const JamathGame: React.FC = () => {
       setGameState(st.gameState);
 
       if (isCorrect) {
-        setSolvedQuestion(st.currentQuestion);
         audioManager.playCorrect();
         const elapsedSec = Math.max(
           0,
@@ -776,6 +815,7 @@ export const JamathGame: React.FC = () => {
         };
         st.score = newScore;
         setSingleScore(newScore);
+        setSolvedQuestion(st.currentQuestion);
         spawnConfetti();
         spawnVictorySparkles();
       } else {
@@ -820,7 +860,6 @@ export const JamathGame: React.FC = () => {
         setGameState(st.gameState);
 
         if (isCorrect) {
-          setSolvedQuestion(st.currentQuestion);
           audioManager.playCorrect();
           const elapsedSec = Math.max(
             0,
@@ -843,6 +882,7 @@ export const JamathGame: React.FC = () => {
           };
           st.score = newScore;
           setSingleScore(newScore);
+          setSolvedQuestion(st.currentQuestion);
           spawnConfetti();
           spawnVictorySparkles();
         } else {
@@ -870,6 +910,7 @@ export const JamathGame: React.FC = () => {
       const nextRichIndex = st.richQuestionIndex + 1;
       if (nextRichIndex >= st.levelQuestions.length) {
         jamuranAudioController.stop();
+        setSolvedQuestion(null);
         spawnConfetti();
         spawnVictorySparkles();
         st.gameState = 'ROUND_VICTORY';
@@ -916,10 +957,10 @@ export const JamathGame: React.FC = () => {
 
     st.score.round = roundNum;
     setSingleScore((prev) => ({ ...prev, round: roundNum }));
+    setSolvedQuestion(null);
 
     st.gameState = 'MUSIC_PLAYING';
     setGameState('MUSIC_PLAYING');
-    setSolvedQuestion(null);
 
     // Play next circling track (1.mp3 on odd rounds, 3.mp3 on even rounds)
     jamuranAudioController.playCirclingForRound(roundNum);
@@ -1210,16 +1251,8 @@ export const JamathGame: React.FC = () => {
         );
         drawBlurredBackgroundOverlay(ctx, w, h);
 
-        const isLegacyNumberLineActive =
-          !st.currentRichQuestion || st.currentRichQuestion.format === 'NUMBER_LINE';
-        const shouldDrawNumberLine =
-          st.gameState === 'FEEDBACK_CORRECT' ||
-          st.gameState === 'FEEDBACK_WRONG' ||
-          (st.gameState === 'MATH_CHALLENGE' && isLegacyNumberLineActive);
-
-        if (shouldDrawNumberLine) {
-          drawLandscapeMathStage(ctx, w, h, st, deltaTime, currentRoomState, isLandscape);
-        }
+        // Number-line Canvas stage disabled during question and feedback phases
+        // so players stay on one seamless centered landscape card.
 
         if (st.gameState === 'FEEDBACK_CORRECT') {
           st.feedbackElapsed += deltaTime;
@@ -1269,13 +1302,28 @@ export const JamathGame: React.FC = () => {
     }
   };
 
-  // Turn Nomination logic for Group mode
-  const myPlayerInRoom = serverRoomState?.players[playerProfile.id];
+  // Turn Nomination & local identity resolution (single source of truth)
+  const localPlayerId = serverRoomState?.players[playerProfile.id]
+    ? playerProfile.id
+    : multiplayerService.getPlayerId();
+  const myPlayerInRoom = serverRoomState?.players[localPlayerId];
+  const myGroup =
+    gameMode === 'GROUP' && serverRoomState
+      ? (myPlayerInRoom?.groupId && serverRoomState.groups[myPlayerInRoom.groupId]) ||
+        Object.values(serverRoomState.groups).find((g) => g.memberIds.includes(localPlayerId))
+      : undefined;
+  const myGroupId = myGroup?.id ?? myPlayerInRoom?.groupId;
+
+  const currentScore =
+    gameMode === 'GROUP'
+      ? myGroup?.score ?? 0
+      : singleScore.current;
+
   const isMyGroupTurnToSelect = Boolean(
     gameMode === 'GROUP' &&
     serverRoomState &&
     serverRoomState.phase === 'TURN_NOMINATION' &&
-    myPlayerInRoom?.groupId === serverRoomState.activeSelectorGroupId
+    myGroupId === serverRoomState.activeSelectorGroupId
   );
 
   const handleNominateGroup = (targetGroupId: string) => {
@@ -1284,7 +1332,6 @@ export const JamathGame: React.FC = () => {
   };
 
   // Math Challenge status for current player (Opsi B: all active groups can answer once)
-  const myGroupId = myPlayerInRoom?.groupId;
   const hasMyGroupSubmitted = Boolean(
     gameMode === 'GROUP' &&
     myGroupId &&
@@ -1311,12 +1358,60 @@ export const JamathGame: React.FC = () => {
     gameMode === 'GROUP' && myGroupId
       ? serverRoomState?.lastRoundResults?.find((r) => r.groupId === myGroupId)
       : undefined;
+  const fastestWinnerResult =
+    gameMode === 'GROUP'
+      ? serverRoomState?.lastRoundResults?.find((r) => r.isCorrect && r.scoreBreakdown) ?? null
+      : null;
+
   const displayScoreBreakdown: ScoreBreakdown | null =
     gameMode === 'GROUP'
       ? myGroupRoundResult?.scoreBreakdown ?? serverRoomState?.lastScoreBreakdown ?? null
       : lastScoreBreakdown;
   const displayPointsEarned =
     displayScoreBreakdown?.totalAwarded ?? (activeRichQuestion?.basePoints ?? 100);
+
+  // Per-group feedback status & winner label so non-winning groups never see misleading +points while navbar score stays unchanged
+  let panelFeedbackStatus: 'correct' | 'wrong' | null =
+    gameState === 'FEEDBACK_CORRECT'
+      ? 'correct'
+      : gameState === 'FEEDBACK_WRONG'
+        ? 'wrong'
+        : null;
+  let panelPointsEarned: number | undefined =
+    gameState === 'FEEDBACK_CORRECT' ? displayPointsEarned : undefined;
+  let panelWinnerLabel: string | undefined;
+
+  if (gameMode === 'GROUP' && gameState === 'FEEDBACK_CORRECT') {
+    if (myGroupRoundResult?.isCorrect && myGroupRoundResult.scoreBreakdown) {
+      panelFeedbackStatus = 'correct';
+      panelPointsEarned = myGroupRoundResult.scoreBreakdown.totalAwarded;
+    } else if (myGroupRoundResult && !myGroupRoundResult.isCorrect) {
+      panelFeedbackStatus = 'wrong';
+      panelPointsEarned = undefined;
+      if (fastestWinnerResult && fastestWinnerResult.scoreBreakdown) {
+        const winnerName =
+          serverRoomState?.groups[fastestWinnerResult.groupId]?.name ?? 'Kelompok lain';
+        panelWinnerLabel = `Tercepat: ${winnerName} (+${fastestWinnerResult.scoreBreakdown.totalAwarded})`;
+      }
+    } else if (
+      fastestWinnerResult &&
+      fastestWinnerResult.scoreBreakdown &&
+      fastestWinnerResult.groupId !== myGroupId
+    ) {
+      const winnerName =
+        serverRoomState?.groups[fastestWinnerResult.groupId]?.name ?? 'Kelompok lain';
+      panelFeedbackStatus = 'correct';
+      panelPointsEarned = fastestWinnerResult.scoreBreakdown.totalAwarded;
+      panelWinnerLabel = `Tercepat: ${winnerName} (+${fastestWinnerResult.scoreBreakdown.totalAwarded})`;
+    }
+  }
+
+  const showSuccessTransition = Boolean(
+    gameState === 'FEEDBACK_CORRECT' &&
+    solvedQuestion &&
+    panelFeedbackStatus === 'correct'
+  );
+
   const feedbackGroupName =
     gameMode === 'GROUP'
       ? myGroupRoundResult?.scoreBreakdown && myGroupId
@@ -1384,11 +1479,7 @@ export const JamathGame: React.FC = () => {
               roomCode={serverRoomState?.roomCode}
               isGroupMode={gameMode === 'GROUP'}
               roundNumber={gameMode === 'GROUP' ? serverRoomState?.roundNumber || 1 : singleScore.round}
-              score={
-                gameMode === 'GROUP' && myPlayerInRoom?.groupId && serverRoomState?.groups[myPlayerInRoom.groupId]
-                  ? serverRoomState.groups[myPlayerInRoom.groupId].score
-                  : singleScore.current
-              }
+              score={currentScore}
               isMuted={isMuted}
               isFullscreen={isFullscreen}
               currentLyric={currentLyric}
@@ -1403,6 +1494,7 @@ export const JamathGame: React.FC = () => {
                   setServerRoomState(null);
                 }
                 setAppScreen('GAME');
+                setSolvedQuestion(null);
                 stateRef.current.gameState = 'MENU';
                 setGameState('MENU');
               }}
@@ -1422,6 +1514,8 @@ export const JamathGame: React.FC = () => {
             myPlayerInRoom?.isHost &&
             gameState !== 'MENU' &&
             gameState !== 'LOBBY' &&
+            gameState !== 'FEEDBACK_CORRECT' &&
+            gameState !== 'FEEDBACK_WRONG' &&
             gameState !== 'FINAL_LEADERBOARD' && (
               <div className="fixed top-[48px] sm:top-[56px] right-2 sm:right-3 z-30 flex items-center gap-1.5 pointer-events-auto">
                 {showEndGameConfirm ? (
@@ -1457,34 +1551,23 @@ export const JamathGame: React.FC = () => {
               </div>
             )}
 
-          {/* ROW 2: MAIN GAME AREA (Unified Question Panel + Jamuran Canvas Arena) */}
+          {/* ROW 2: MAIN GAME AREA (Centered Landscape Question/Feedback Card + Jamuran Canvas Arena) */}
           {(() => {
-            const isRichChallengeActive =
-              gameState === 'MATH_CHALLENGE' &&
-              Boolean(activeRichQuestion && activeRichQuestion.format !== 'NUMBER_LINE');
+            const isQuestionOverlayActive =
+              gameState === 'MATH_CHALLENGE' ||
+              gameState === 'FEEDBACK_CORRECT' ||
+              gameState === 'FEEDBACK_WRONG';
             return (
-          <div className="flex-1 w-full min-h-0 min-w-0 flex flex-row items-stretch p-1 sm:p-2 px-safe gap-3 sm:gap-4 overflow-hidden relative box-border">
-            {/* Column 1: Unified Math Question Panel (Expands responsively when number line is hidden) */}
-            {(gameState === 'MATH_CHALLENGE' || gameState === 'FEEDBACK_CORRECT' || gameState === 'FEEDBACK_WRONG') && (
-              <div
-                className={
-                  isRichChallengeActive
-                    ? 'w-full max-w-2xl mx-auto h-full flex flex-col justify-center box-border z-20'
-                    : 'w-[230px] xs:w-[260px] sm:w-[290px] md:w-[330px] max-w-[36%] h-full shrink-0 flex flex-col justify-center box-border z-10'
-                }
-              >
+          <div className="flex-1 w-full min-h-0 min-w-0 flex flex-row items-center justify-center p-1 sm:p-2 px-safe gap-3 sm:gap-4 overflow-hidden relative box-border">
+            {/* Centered Landscape Question & Pembahasan Card (Hidden when MathSuccessTransition is active so no duplicate feedback appears) */}
+            {isQuestionOverlayActive && !showSuccessTransition && (
+              <div className="w-full max-w-5xl mx-auto max-h-full h-full flex flex-col justify-center items-center pt-[40px] sm:pt-[48px] pb-1 px-1 sm:px-2 box-border z-20 min-h-0">
                 <MathQuestionPanel
                   question={stateRef.current.currentQuestion}
                   richQuestion={activeRichQuestion}
                   disabled={!isMyGroupTurnToAnswer || gameState !== 'MATH_CHALLENGE'}
                   onSubmitRichAnswer={submitRichAnswer}
-                  feedbackStatus={
-                    gameState === 'FEEDBACK_CORRECT'
-                      ? 'correct'
-                      : gameState === 'FEEDBACK_WRONG'
-                        ? 'wrong'
-                        : null
-                  }
+                  feedbackStatus={panelFeedbackStatus}
                   feedbackCorrect={
                     lastFeedbackMessage ?? activeRichQuestion?.feedbackCorrect
                   }
@@ -1504,15 +1587,24 @@ export const JamathGame: React.FC = () => {
                   hasSubmitted={hasMyGroupSubmitted}
                   submittedGroupCount={submittedGroupCount}
                   totalEligibleGroups={eligibleGroupCount}
+                  pointsEarned={panelPointsEarned}
+                  autoAdvanceSeconds={feedbackAutoAdvanceSec}
+                  winnerLabel={panelWinnerLabel}
                 />
+                {gameState === 'FEEDBACK_WRONG' && gameMode === 'INDIVIDUAL' && (
+                  <RetryBanner
+                    message="Perhatikan pembahasan di atas, lalu coba lagi!"
+                    onRetry={retrySingleplayerQuestion}
+                  />
+                )}
               </div>
             )}
 
-            {/* Column 2: Jamuran Arena Canvas Container (Expands to 100% on MENU/Circle; stays behind blurred backdrop on rich questions) */}
+            {/* Jamuran Arena Canvas Container (Expands to 100% on MENU/Circle; stays behind blurred backdrop on question & feedback) */}
             <div
               ref={canvasContainerRef}
               className={`${
-                isRichChallengeActive
+                isQuestionOverlayActive
                   ? 'absolute inset-0 m-1 sm:m-2'
                   : 'flex-1 h-full min-h-0 min-w-0 relative'
               } flex items-center justify-center overflow-hidden box-border ${
@@ -1586,60 +1678,15 @@ export const JamathGame: React.FC = () => {
             );
           })()}
 
-          {/* ROW 3: ANSWER CONTROL PANEL (In normal layout flow, strictly non-overlapping) */}
-          {gameState === 'MATH_CHALLENGE' && (!activeRichQuestion || activeRichQuestion.format === 'NUMBER_LINE') && (
-            <MathControlDock
-              currentValue={
-                gameMode === 'GROUP' && serverRoomState
-                  ? serverRoomState.numberLineCurrent
-                  : stateRef.current.numberLineCurrent
-              }
-              isMyTurn={isMyGroupTurnToAnswer}
-              minVal={-5}
-              maxVal={5}
-              onStepLeft={() => moveMathPlayer(-1)}
-              onStepRight={() => moveMathPlayer(1)}
-              onDirectSelect={(val) => setDirectMathPosition(val)}
-              onSubmit={submitAnswer}
-            />
-          )}
+          {/* Number-line MathControlDock disabled: all question & feedback views use unified centered landscape card */}
 
-          {/* SINGLEPLAYER RETRY BUTTON (Normal flow in Row 3) */}
-          {gameState === 'FEEDBACK_WRONG' && gameMode === 'INDIVIDUAL' && (
-            <RetryBanner
-              message={
-                lastFeedbackMessage ||
-                activeRichQuestion?.feedbackWrong ||
-                'Belum tepat! Perhatikan pergeseran di garis bilangan.'
-              }
-              onRetry={retrySingleplayerQuestion}
-            />
-          )}
-
-          {/* SCREEN TRANSITION EFFECT (FADE & SLIDE) UPON COMPLETING MATH CHALLENGE */}
-          {gameState === 'FEEDBACK_CORRECT' && (solvedQuestion || stateRef.current.currentQuestion) && (
-            <MathSuccessTransition
-              question={solvedQuestion || stateRef.current.currentQuestion}
-              isGroupMode={gameMode === 'GROUP'}
-              scoreEarned={displayPointsEarned}
-              scoreBreakdown={displayScoreBreakdown}
-              streak={stateRef.current.score.streak}
-              groupName={feedbackGroupName}
-              durationSeconds={gameMode === 'GROUP' ? 3.5 : 3.0}
-            />
-          )}
-
-          {/* CORNER SCOREBOARD BADGE WITH BOUNCE ANIMATION (FEEDBACK PROGRES) */}
+          {/* CORNER SCOREBOARD BADGE (Manual toggle only via header Skor button) */}
           <ScoreboardBadge
-            visible={gameState === 'FEEDBACK_CORRECT' || showManualScoreboard}
+            visible={showManualScoreboard}
             isGroupMode={gameMode === 'GROUP'}
             pointsGained={displayPointsEarned}
             streak={gameMode === 'GROUP' ? 1 : singleScore.streak}
-            totalScore={
-              gameMode === 'GROUP' && myPlayerInRoom?.groupId && serverRoomState?.groups[myPlayerInRoom.groupId]
-                ? serverRoomState.groups[myPlayerInRoom.groupId].score
-                : singleScore.current
-            }
+            totalScore={currentScore}
             roundNumber={gameMode === 'GROUP' ? serverRoomState?.roundNumber || 1 : singleScore.round}
             totalAnswered={singleScore.totalAnswered}
             highScore={singleScore.highScore}
@@ -1649,6 +1696,23 @@ export const JamathGame: React.FC = () => {
             activeGroupId={serverRoomState?.activeTargetGroupId}
             onClose={() => setShowManualScoreboard(false)}
           />
+
+          {/* RESTORED MATH SUCCESS TRANSITION (Single centered auto-advancing feedback view on FEEDBACK_CORRECT) */}
+          {showSuccessTransition && solvedQuestion && (
+            <MathSuccessTransition
+              question={solvedQuestion}
+              richQuestion={activeRichQuestion}
+              feedbackText={lastFeedbackMessage ?? activeRichQuestion?.feedbackCorrect}
+              isGroupMode={gameMode === 'GROUP'}
+              scoreEarned={panelPointsEarned ?? displayPointsEarned}
+              totalScore={currentScore}
+              scoreBreakdown={displayScoreBreakdown}
+              streak={gameMode === 'GROUP' ? 1 : singleScore.streak}
+              groupName={feedbackGroupName}
+              durationSeconds={3}
+              countdownSeconds={feedbackAutoAdvanceSec}
+            />
+          )}
         </div>
       )}
 
@@ -1717,11 +1781,7 @@ export const JamathGame: React.FC = () => {
         isOpen={isPaused}
         gameMode={gameMode}
         roundNumber={gameMode === 'GROUP' ? serverRoomState?.roundNumber || 1 : singleScore.round}
-        score={
-          gameMode === 'GROUP' && myPlayerInRoom?.groupId && serverRoomState?.groups[myPlayerInRoom.groupId]
-            ? serverRoomState.groups[myPlayerInRoom.groupId].score
-            : singleScore.current
-        }
+        score={currentScore}
         isMuted={isMuted}
         gameState={gameState}
         onResume={handleResume}
@@ -1744,7 +1804,7 @@ export const JamathGame: React.FC = () => {
         roomCode={serverRoomState?.roomCode}
         groups={serverRoomState?.groups}
         players={serverRoomState?.players}
-        myGroupId={myPlayerInRoom?.groupId}
+        myGroupId={myGroupId}
         levelLabel={
           (gameMode === 'GROUP' ? serverRoomState?.selectedLevel : selectedLevel) === 'ALL'
             ? 'Semua Level (1 → 5)'
@@ -2303,209 +2363,7 @@ function drawBlurredBackgroundOverlay(ctx: CanvasRenderingContext2D, w: number, 
   ctx.restore();
 }
 
-/**
- * LANDSCAPE-OPTIMIZED DUAL-ZONE MATH CHALLENGE
- * Left Zone (32-36%): Math Formula Card & Concept Note
-/**
- * JAMURAN ARENA: Interactive Number Line & Character Arena
- * Question is rendered crisply in HTML (MathQuestionPanel in Column 1).
- * Canvas renders the spacious number line, player character, jumping arcs, and markers.
- */
-function drawLandscapeMathStage(
-  ctx: CanvasRenderingContext2D,
-  w: number,
-  h: number,
-  st: any,
-  dt: number,
-  serverRoomState: RoomState | null,
-  isLandscape: boolean
-) {
-  // Center coordinates
-  const centerX = w / 2;
-  const centerY = h * 0.52;
 
-  // Decorative soft Alun-Alun lawn backdrop patch
-  ctx.save();
-  ctx.fillStyle = 'rgba(121, 184, 91, 0.22)';
-  ctx.beginPath();
-  ctx.ellipse(centerX, centerY, Math.min(w * 0.44, 280), Math.min(h * 0.38, 95), 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.restore();
-
-  // Number Line geometry
-  const lineW = Math.min(w * 0.88, w - 36);
-  const lineX = (w - lineW) / 2;
-  const lineY = centerY;
-  const step = lineW / (st.numberLineMax - st.numberLineMin);
-
-  drawInteractiveNumberLine(ctx, lineX, lineY, lineW, step, st, serverRoomState, isLandscape);
-
-  // Character sitting on Number line
-  const currentPos =
-    st.gameMode === 'GROUP' && serverRoomState
-      ? serverRoomState.numberLineCurrent
-      : st.numberLineCurrent;
-
-  const charH = Math.min(84, Math.max(48, h * 0.36));
-  const charW = Math.round(charH * (78 / 96));
-  const playerX = lineX + (currentPos - st.numberLineMin) * step;
-  const playerY = lineY - charH * 0.54;
-
-  const actionPose =
-    st.gameState === 'FEEDBACK_CORRECT'
-      ? 'correct'
-      : st.gameState === 'FEEDBACK_WRONG'
-      ? 'wrong'
-      : 'normal';
-
-  drawVectorCharacter(ctx, st.playerProfile.character, {
-    x: playerX,
-    y: playerY,
-    width: charW,
-    height: charH,
-    directionRow: st.player.directionRow,
-    walkFrame: 0,
-    flipHorizontal: st.player.flipHorizontal,
-    actionState: actionPose,
-    actionElapsed: st.feedbackElapsed,
-    colorVariant: st.playerProfile.colorVariant,
-    highlightRing: true
-  });
-}
-
-function wrapText(
-  ctx: CanvasRenderingContext2D,
-  text: string,
-  x: number,
-  y: number,
-  maxWidth: number,
-  lineHeight: number
-) {
-  const words = text.split(' ');
-  let line = '';
-
-  for (let n = 0; n < words.length; n++) {
-    const testLine = line + words[n] + ' ';
-    const metrics = ctx.measureText(testLine);
-    const testWidth = metrics.width;
-    if (testWidth > maxWidth && n > 0) {
-      ctx.fillText(line, x, y);
-      line = words[n] + ' ';
-      y += lineHeight;
-    } else {
-      line = testLine;
-    }
-  }
-  ctx.fillText(line, x, y);
-}
-
-function drawInteractiveNumberLine(
-  ctx: CanvasRenderingContext2D,
-  lineX: number,
-  lineY: number,
-  lineWidth: number,
-  step: number,
-  st: any,
-  serverRoomState: RoomState | null,
-  isLandscape: boolean
-) {
-  const tickH = isLandscape ? 12 : 14;
-
-  const currentVal =
-    st.gameMode === 'GROUP' && serverRoomState
-      ? serverRoomState.numberLineCurrent
-      : st.numberLineCurrent;
-
-  const startVal =
-    st.gameMode === 'GROUP' && serverRoomState
-      ? serverRoomState.numberLineStart
-      : st.numberLineStart;
-
-  ctx.save();
-  ctx.strokeStyle = '#f4d7a1';
-  ctx.lineWidth = 4;
-  ctx.lineCap = 'round';
-  ctx.beginPath();
-  ctx.moveTo(lineX, lineY);
-  ctx.lineTo(lineX + lineWidth, lineY);
-  ctx.stroke();
-
-  // Arrows
-  ctx.fillStyle = '#f4d7a1';
-  ctx.beginPath();
-  ctx.moveTo(lineX - 8, lineY);
-  ctx.lineTo(lineX, lineY - 6);
-  ctx.lineTo(lineX, lineY + 6);
-  ctx.closePath();
-  ctx.fill();
-
-  ctx.beginPath();
-  ctx.moveTo(lineX + lineWidth + 8, lineY);
-  ctx.lineTo(lineX + lineWidth, lineY - 6);
-  ctx.lineTo(lineX + lineWidth, lineY + 6);
-  ctx.closePath();
-  ctx.fill();
-
-  // Jump arc
-  const startX = lineX + (startVal - st.numberLineMin) * step;
-  const currX = lineX + (currentVal - st.numberLineMin) * step;
-
-  if (startVal !== currentVal) {
-    const isForward = currentVal > startVal;
-    const arcHeight = Math.min(36, Math.abs(currX - startX) * 0.32);
-
-    ctx.strokeStyle = isForward ? '#79b85b' : '#e53e3e';
-    ctx.lineWidth = 2.5;
-    ctx.setLineDash([3, 3]);
-    ctx.beginPath();
-    ctx.moveTo(startX, lineY - 8);
-    ctx.quadraticCurveTo((startX + currX) / 2, lineY - 8 - arcHeight, currX, lineY - 8);
-    ctx.stroke();
-    ctx.setLineDash([]);
-  }
-
-  ctx.font = `bold ${isLandscape ? 12 : 14}px Arial`;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'top';
-
-  for (let val = st.numberLineMin; val <= st.numberLineMax; val++) {
-    const x = lineX + (val - st.numberLineMin) * step;
-
-    ctx.strokeStyle = val === 0 ? '#ffd166' : '#f4d7a1';
-    ctx.lineWidth = val === 0 ? 3.5 : 1.5;
-    ctx.beginPath();
-    ctx.moveTo(x, lineY - tickH / 2);
-    ctx.lineTo(x, lineY + tickH / 2);
-    ctx.stroke();
-
-    ctx.fillStyle =
-      val === currentVal
-        ? '#ffd166'
-        : val === 0
-        ? '#fff1c7'
-        : val < 0
-        ? '#f6ad55'
-        : '#9ae6b4';
-    ctx.fillText(String(val), x, lineY + tickH / 2 + 5);
-  }
-
-  // START marker
-  ctx.fillStyle = '#ffd166';
-  ctx.beginPath();
-  ctx.arc(startX, lineY, 5, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.fillStyle = '#ffd166';
-  ctx.font = 'bold 9px Arial';
-  ctx.fillText("MULAI", startX, lineY + tickH / 2 + 20);
-
-  ctx.fillStyle = '#fff1c7';
-  ctx.font = 'bold 12px Arial';
-  ctx.textAlign = 'right';
-  ctx.fillText(`POSISI: ${currentVal}`, lineX + lineWidth, lineY - 24);
-
-  ctx.restore();
-}
 
 function updateAndDrawConfetti(ctx: CanvasRenderingContext2D, st: any) {
   ctx.save();
