@@ -12,11 +12,20 @@ import {
   Maximize2,
   Minimize2,
   Pause,
-  Play
+  Play,
+  Timer,
+  Zap
 } from 'lucide-react';
 import { Button, Panel, Modal, Badge } from './ui';
-import { RoomState, MathQuestion } from '../types/game';
+import {
+  RoomState,
+  MathQuestion,
+  RichMathQuestion,
+  SPEED_BONUS_WINDOW_FAST,
+  SPEED_BONUS_WINDOW_MEDIUM
+} from '../types/game';
 import { playUIClick } from '../audio/uiSound';
+import { QuestionCardRenderer } from './QuestionCardRenderer';
 
 // Re-export standard UI library components for unified convenience
 export { Button, Panel, Modal, Badge };
@@ -270,17 +279,164 @@ export interface MathQuestionPanelProps {
   question: MathQuestion | null;
   isGroupMode?: boolean;
   targetGroupName?: string;
+  richQuestion?: RichMathQuestion | null;
+  disabled?: boolean;
+  onSubmitRichAnswer?: (answerPayload: unknown) => void;
+  feedbackStatus?: 'correct' | 'wrong' | null;
+  feedbackCorrect?: string;
+  feedbackWrong?: string;
+  elapsedSeconds?: number;
+  turnTimeRemaining?: number;
+  maxTurnTime?: number;
+  isChallengeActive?: boolean;
+  hasSubmitted?: boolean;
+  submittedGroupCount?: number;
+  totalEligibleGroups?: number;
 }
+
+const SpeedTimerStrip: React.FC<{
+  elapsedSeconds: number;
+  turnTimeRemaining: number;
+  maxTurnTime: number;
+  isGroupMode: boolean;
+  hasSubmitted: boolean;
+  submittedGroupCount: number;
+  totalEligibleGroups: number;
+}> = ({
+  elapsedSeconds,
+  turnTimeRemaining,
+  maxTurnTime,
+  isGroupMode,
+  hasSubmitted,
+  submittedGroupCount,
+  totalEligibleGroups
+}) => {
+  const isFastZone = elapsedSeconds <= SPEED_BONUS_WINDOW_FAST;
+  const isMediumZone = !isFastZone && elapsedSeconds <= SPEED_BONUS_WINDOW_MEDIUM;
+  const fastRemaining = Math.max(0, Math.ceil(SPEED_BONUS_WINDOW_FAST - elapsedSeconds));
+  const progressPct = Math.max(0, Math.min(100, (turnTimeRemaining / Math.max(1, maxTurnTime)) * 100));
+
+  return (
+    <div className="mb-1.5 flex flex-col gap-1 shrink-0">
+      <div
+        className={`flex items-center justify-between gap-1.5 px-2 py-1 rounded-[8px] border text-[10px] sm:text-[11px] font-bold transition-colors ${
+          isFastZone
+            ? 'bg-[#ffd166]/20 border-[#ffd166] text-[#ffd166]'
+            : isMediumZone
+              ? 'bg-[#24564b]/80 border-[#79b85b]/60 text-[#b5d48c]'
+              : 'bg-[#0f2824]/90 border-[#f4d7a1]/30 text-[#fff1c7]'
+        }`}
+      >
+        <span className="flex items-center gap-1 min-w-0 truncate">
+          {isFastZone ? (
+            <>
+              <Zap className="w-3.5 h-3.5 shrink-0 fill-current" />
+              <span className="truncate">⚡ 5 Detik Pertama (Poin Tertinggi!)</span>
+            </>
+          ) : (
+            <>
+              <Timer className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">
+                {isMediumZone ? 'Bonus Cepat Aktif' : 'Waktu Menjawab'}
+              </span>
+            </>
+          )}
+        </span>
+        <span className="font-mono font-extrabold tabular-nums whitespace-nowrap shrink-0">
+          {isFastZone ? `${fastRemaining}d` : `Sisa: ${turnTimeRemaining}d`}
+        </span>
+      </div>
+
+      {/* Slim countdown bar */}
+      <div className="w-full h-1 bg-[#0d221e] rounded-full overflow-hidden">
+        <div
+          className={`h-full transition-all duration-200 ${
+            isFastZone ? 'bg-[#ffd166]' : turnTimeRemaining <= 10 ? 'bg-[#d95d39]' : 'bg-[#79b85b]'
+          }`}
+          style={{ width: `${progressPct}%` }}
+        />
+      </div>
+
+      {isGroupMode && totalEligibleGroups > 0 && (
+        <div className="flex items-center justify-between text-[10px] text-[#b5d48c] px-0.5">
+          <span className="tabular-nums">
+            {submittedGroupCount}/{totalEligibleGroups} kelompok menjawab
+          </span>
+          {hasSubmitted && (
+            <span className="text-[#ffd166] font-bold">Menunggu kelompok lain...</span>
+          )}
+        </div>
+      )}
+    </div>
+  );
+};
 
 export const MathQuestionPanel: React.FC<MathQuestionPanelProps> = ({
   question,
   isGroupMode = false,
-  targetGroupName
+  targetGroupName,
+  richQuestion = null,
+  disabled = false,
+  onSubmitRichAnswer,
+  feedbackStatus = null,
+  feedbackCorrect,
+  feedbackWrong,
+  elapsedSeconds = 0,
+  turnTimeRemaining = 45,
+  maxTurnTime = 45,
+  isChallengeActive = false,
+  hasSubmitted = false,
+  submittedGroupCount = 0,
+  totalEligibleGroups = 0
 }) => {
+  if (richQuestion && richQuestion.format !== 'NUMBER_LINE') {
+    return (
+      <div className="w-full h-full flex flex-col justify-between p-2.5 sm:p-3.5 bg-[#183d38]/95 backdrop-blur-md rounded-[16px] border-[1.5px] border-[#f4d7a1]/60 shadow-xl overflow-y-auto box-border text-[#fff1c7]">
+        {isChallengeActive && (
+          <SpeedTimerStrip
+            elapsedSeconds={elapsedSeconds}
+            turnTimeRemaining={turnTimeRemaining}
+            maxTurnTime={maxTurnTime}
+            isGroupMode={isGroupMode}
+            hasSubmitted={hasSubmitted}
+            submittedGroupCount={submittedGroupCount}
+            totalEligibleGroups={totalEligibleGroups}
+          />
+        )}
+        {isGroupMode && targetGroupName && (
+          <div className="flex items-center justify-end pb-1">
+            <span className="px-2 py-0.5 rounded-[6px] bg-[#24564b] border border-[#f4d7a1]/40 text-[10px] text-[#ffd166] font-bold">
+              {targetGroupName}
+            </span>
+          </div>
+        )}
+        <QuestionCardRenderer
+          question={richQuestion}
+          disabled={disabled}
+          onSubmitAnswer={(payload) => onSubmitRichAnswer?.(payload)}
+          feedbackStatus={feedbackStatus}
+          feedbackCorrect={feedbackCorrect}
+          feedbackWrong={feedbackWrong}
+        />
+      </div>
+    );
+  }
+
   if (!question) return null;
 
   return (
     <div className="w-full h-full flex flex-col justify-between p-2.5 sm:p-3.5 bg-[#183d38]/95 backdrop-blur-md rounded-[16px] border-[1.5px] border-[#f4d7a1]/60 shadow-xl overflow-y-auto box-border text-[#fff1c7]">
+      {isChallengeActive && (
+        <SpeedTimerStrip
+          elapsedSeconds={elapsedSeconds}
+          turnTimeRemaining={turnTimeRemaining}
+          maxTurnTime={maxTurnTime}
+          isGroupMode={isGroupMode}
+          hasSubmitted={hasSubmitted}
+          submittedGroupCount={submittedGroupCount}
+          totalEligibleGroups={totalEligibleGroups}
+        />
+      )}
       {/* Header section with title and optional target group badge */}
       <div className="flex flex-col pt-1 sm:pt-1.5">
         <div className="flex items-center justify-between gap-1.5 flex-wrap">

@@ -1,4 +1,12 @@
-import { ClientMessage, ServerMessage, RoomState, PlayerProfile, GameMode } from '../types/game';
+import {
+  ClientMessage,
+  ServerMessage,
+  RoomState,
+  PlayerProfile,
+  GameMode,
+  JamathLevelSelection,
+  QuestionUserAnswer
+} from '../types/game';
 
 type StateListener = (state: RoomState) => void;
 type AnnouncementListener = (msg: string, level?: 'info' | 'success' | 'warning') => void;
@@ -280,10 +288,36 @@ class MultiplayerService {
     });
   }
 
+  public setLevel(level: JamathLevelSelection) {
+    this.send({
+      type: 'SET_LEVEL',
+      payload: { level }
+    });
+  }
+
   public submitAnswer(position: number) {
     this.send({
       type: 'SUBMIT_ANSWER',
       payload: { position }
+    });
+  }
+
+  public submitRichAnswer(answer: QuestionUserAnswer) {
+    this.send({
+      type: 'SUBMIT_ANSWER',
+      payload: { answer }
+    });
+  }
+
+  public endGame() {
+    this.send({
+      type: 'END_GAME'
+    });
+  }
+
+  public returnToLobby() {
+    this.send({
+      type: 'RETURN_TO_LOBBY'
     });
   }
 

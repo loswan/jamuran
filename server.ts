@@ -11,95 +11,44 @@ import {
   GroupProfile,
   GameMode,
   JamurCommand,
-  MathQuestion
+  JAMATH_LEVELS,
+  JamathLevelSelection,
+  RichMathQuestion,
+  RoundSubmission,
+  calculateScoreBreakdown
 } from './src/types/game.js';
+import {
+  LEVEL_QUESTIONS,
+  MATH_QUESTIONS,
+  validateQuestionAnswer
+} from './src/data/mathQuestions.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-// Pre-defined math questions on server (authoritative source of truth)
-const SERVER_MATH_QUESTIONS: MathQuestion[] = [
-  {
-    id: 1,
-    prompt: "Berapa hasil dari penjumlahan ini?",
-    operation: "-3 + 5",
-    start: -3,
-    step: 5,
-    answer: 2,
-    explanation: "Mulai dari titik -3, melangkah ke kanan (+) sebanyak 5 satuan. Berhenti di angka 2.",
-    conceptNote: "Penjumlahan (+) artinya bergerak ke arah KANAN pada garis bilangan."
-  },
-  {
-    id: 2,
-    prompt: "Berapa hasil dari pengurangan ini?",
-    operation: "2 - 4",
-    start: 2,
-    step: -4,
-    answer: -2,
-    explanation: "Mulai dari titik 2, melangkah ke kiri (-) sebanyak 4 satuan. Berhenti di angka -2.",
-    conceptNote: "Pengurangan (-) artinya bergerak ke arah KIRI pada garis bilangan."
-  },
-  {
-    id: 3,
-    prompt: "Berapa hasil dari penjumlahan ini?",
-    operation: "-4 + 7",
-    start: -4,
-    step: 7,
-    answer: 3,
-    explanation: "Mulai dari titik -4, bergerak ke kanan (+) sebanyak 7 satuan. Berhenti di angka 3.",
-    conceptNote: "Mulai di daerah negatif, bergerak ke kanan melewati angka 0 menuju positif."
-  },
-  {
-    id: 4,
-    prompt: "Berapa hasil dari pengurangan ini?",
-    operation: "-1 - 3",
-    start: -1,
-    step: -3,
-    answer: -4,
-    explanation: "Mulai dari titik -1, lalu bergerak makin ke kiri (-) sebanyak 3 satuan. Berhenti di angka -4.",
-    conceptNote: "Negatif dikurangi bilangan positif membuat nilainya semakin ke kiri (semakin negatif)."
-  },
-  {
-    id: 5,
-    prompt: "Berapa hasil dari penjumlahan ini?",
-    operation: "-2 + 2",
-    start: -2,
-    step: 2,
-    answer: 0,
-    explanation: "Mulai dari titik -2, melangkah ke kanan (+) sebanyak 2 satuan. Berhenti tepat di angka netral 0!",
-    conceptNote: "Dua bilangan berlawanan tanda jika dijumlahkan menghasilkan 0."
-  },
-  {
-    id: 6,
-    prompt: "Berapa hasil dari pengurangan ini?",
-    operation: "1 - 5",
-    start: 1,
-    step: -5,
-    answer: -4,
-    explanation: "Mulai dari titik 1, melangkah ke kiri (-) sebanyak 5 satuan. Berhenti di angka -4.",
-    conceptNote: "Pengurangan lebih besar dari titik awal, hasilnya jatuh ke wilayah negatif."
-  },
-  {
-    id: 7,
-    prompt: "Berapa hasil dari penjumlahan ini?",
-    operation: "-5 + 4",
-    start: -5,
-    step: 4,
-    answer: -1,
-    explanation: "Mulai dari titik -5, melangkah ke kanan (+) sebanyak 4 satuan. Berhenti di angka -1.",
-    conceptNote: "Maju ke kanan mendekati angka nol."
-  },
-  {
-    id: 8,
-    prompt: "Berapa hasil dari pengurangan ini?",
-    operation: "3 - 5",
-    start: 3,
-    step: -5,
-    answer: -2,
-    explanation: "Mulai dari titik 3, melangkah ke kiri (-) sebanyak 5 satuan. Berhenti di angka -2.",
-    conceptNote: "Melangkah 3 satuan sampai nol, lalu lanjut 2 satuan lagi ke kiri sehingga berada di -2."
+const VALID_LEVEL_SELECTIONS: JamathLevelSelection[] = [1, 2, 3, 4, 5, 'ALL'];
+
+function isValidLevelSelection(value: unknown): value is JamathLevelSelection {
+  return VALID_LEVEL_SELECTIONS.includes(value as JamathLevelSelection);
+}
+
+function getQuestionsForLevel(level: JamathLevelSelection): RichMathQuestion[] {
+  if (level === 'ALL') {
+    return [...LEVEL_QUESTIONS].sort((a, b) => a.level - b.level || a.id - b.id);
   }
-];
+  return LEVEL_QUESTIONS.filter((q) => q.level === level);
+}
+
+function getLevelDisplayLabel(level: JamathLevelSelection): string {
+  if (level === 'ALL') {
+    return 'Semua Level (1 → 5)';
+  }
+  const meta = JAMATH_LEVELS[level];
+  return `Level ${meta.id} – ${meta.name}`;
+}
+
+// Authoritative legacy math questions reused from shared data module (no manual duplication)
+const SERVER_MATH_QUESTIONS = MATH_QUESTIONS;
 
 const SERVER_JAMUR_COMMANDS: JamurCommand[] = [
   {
@@ -154,6 +103,31 @@ interface ConnectedClient {
 // In-Memory Database for active rooms
 const rooms = new Map<string, RoomState>();
 const clients = new Map<WebSocket, ConnectedClient>();
+const feedbackTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+function clearFeedbackTimer(roomCode: string) {
+  const existing = feedbackTimers.get(roomCode);
+  if (existing) {
+    clearTimeout(existing);
+    feedbackTimers.delete(roomCode);
+  }
+}
+
+function enterFinalLeaderboard(roomCode: string, announcement: string) {
+  const room = rooms.get(roomCode);
+  if (!room) return;
+  clearFeedbackTimer(roomCode);
+  room.phase = 'FINAL_LEADERBOARD';
+  room.activeTargetGroupId = null;
+  room.feedbackResult = null;
+  room.feedbackElapsed = 0;
+  room.questionStartedAt = null;
+  room.roundSubmissions = {};
+  room.lastScoreBreakdown = null;
+  room.turnTimeRemaining = room.maxTurnTime;
+  room.announcement = announcement;
+  broadcastRoomState(roomCode);
+}
 
 function generateRoomCode(): string {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -212,60 +186,159 @@ function createDefaultGroups(): Record<string, GroupProfile> {
       colorVariant: item.color,
       score: 0,
       isPancer: false,
-      memberIds: []
+      memberIds: [],
+      correctCount: 0,
+      fastAnswerCount: 0,
+      totalAnswerTimeMs: 0
     };
   });
   return groups;
 }
 
-// Main game loop ticker for active rooms (timing out turns, countdowns, phase transitions)
+// Main game loop ticker for active rooms (authoritative timestamp-based timer)
 setInterval(() => {
   const now = Date.now();
 
   rooms.forEach((room, roomCode) => {
-    if (room.phase === 'MATH_CHALLENGE' && room.turnTimeRemaining > 0) {
-      room.turnTimeRemaining -= 1;
-      if (room.turnTimeRemaining <= 0) {
-        // TIME OUT! Target group failed to answer within time limit
-        handleTimeoutAnswer(roomCode);
-      } else if (room.turnTimeRemaining % 5 === 0) {
+    if (room.phase === 'MATH_CHALLENGE') {
+      const startedAt = room.questionStartedAt ?? now;
+      const elapsedSec = Math.floor((now - startedAt) / 1000);
+      const remaining = Math.max(0, room.maxTurnTime - elapsedSec);
+      const changed = remaining !== room.turnTimeRemaining;
+      room.turnTimeRemaining = remaining;
+
+      if (remaining <= 0) {
+        finalizeChallengeRound(roomCode, false);
+      } else if (changed && (elapsedSec <= 6 || remaining <= 10 || remaining % 5 === 0)) {
         broadcastRoomState(roomCode);
       }
     }
   });
 }, 1000);
 
-function handleTimeoutAnswer(roomCode: string) {
+function finalizeChallengeRound(roomCode: string, isLegacySubmission: boolean) {
   const room = rooms.get(roomCode);
   if (!room || room.phase !== 'MATH_CHALLENGE') return;
 
-  const targetGroup = room.activeTargetGroupId ? room.groups[room.activeTargetGroupId] : null;
-  const targetName = targetGroup ? targetGroup.name : 'Kelompok yang ditunjuk';
+  const eligibleGroups = Object.values(room.groups).filter((g) => g.memberIds.length > 0);
+  const submissions = Object.values(room.roundSubmissions);
+  const sortedResults = [...submissions].sort((a, b) => a.elapsedMs - b.elapsedMs);
+  const correctResults = sortedResults.filter((s) => s.isCorrect && s.scoreBreakdown);
+  const wrongResults = sortedResults.filter((s) => !s.isCorrect).sort((a, b) => b.elapsedMs - a.elapsedMs);
+  const nonSubmitters = eligibleGroups.filter((g) => !room.roundSubmissions[g.id]);
 
-  // Mark group as Pancer (penalty)
-  room.phase = 'FEEDBACK_WRONG';
-  room.feedbackResult = 'wrong';
-  room.feedbackElapsed = 0;
-  if (room.activeTargetGroupId) {
-    room.pancerGroupId = room.activeTargetGroupId;
-    // Set all groups isPancer = false except this one
+  // Award points and accumulate stats for every correct group
+  correctResults.forEach((sub) => {
+    const group = room.groups[sub.groupId];
+    if (!group || !sub.scoreBreakdown) return;
+    group.score += sub.scoreBreakdown.totalAwarded;
+    group.correctCount = (group.correctCount || 0) + 1;
+    if (sub.scoreBreakdown.speedTier === 'KILAT') {
+      group.fastAnswerCount = (group.fastAnswerCount || 0) + 1;
+    }
+    group.totalAnswerTimeMs = (group.totalAnswerTimeMs || 0) + sub.elapsedMs;
+  });
+
+  room.lastRoundResults = sortedResults;
+  room.questionStartedAt = null;
+
+  // Determine next Pancer penalty
+  let newPancerGroupId: string | null = null;
+  if (wrongResults.length > 0) {
+    newPancerGroupId = wrongResults[0].groupId;
+  } else if (!isLegacySubmission && nonSubmitters.length > 0) {
+    newPancerGroupId = nonSubmitters[0].id;
+  }
+
+  if (newPancerGroupId) {
+    room.pancerGroupId = newPancerGroupId;
     Object.values(room.groups).forEach((g) => {
-      g.isPancer = g.id === room.activeTargetGroupId;
+      g.isPancer = g.id === newPancerGroupId;
     });
   }
 
-  room.announcement = `Waktu Habis! ${targetName} gagal menjawab tepat waktu dan dihukum menjadi PANCER di tengah!`;
+  const fastestWinner = correctResults[0] ?? null;
+
+  if (fastestWinner && fastestWinner.scoreBreakdown) {
+    room.phase = 'FEEDBACK_CORRECT';
+    room.feedbackResult = 'correct';
+    room.feedbackElapsed = 0;
+    room.lastScoreBreakdown = fastestWinner.scoreBreakdown;
+    room.lastFeedbackMessage = isLegacySubmission
+      ? null
+      : (room.currentRichQuestion?.feedbackCorrect ?? null);
+
+    // Advance legacy question index EXACTLY once
+    room.questionIndex = (room.questionIndex + 1) % SERVER_MATH_QUESTIONS.length;
+    room.currentQuestion = SERVER_MATH_QUESTIONS[room.questionIndex];
+    room.numberLineStart = room.currentQuestion.start;
+    room.numberLineCurrent = room.currentQuestion.start;
+
+    // Advance rich question index EXACTLY once (do not wrap past end so auto-finish triggers cleanly)
+    const levelPool = getQuestionsForLevel(room.selectedLevel || 'ALL');
+    if (levelPool.length > 0) {
+      room.richQuestionIndex += 1;
+      if (room.richQuestionIndex < levelPool.length) {
+        room.currentRichQuestion = levelPool[room.richQuestionIndex];
+      }
+    }
+
+    room.activeSelectorGroupId = fastestWinner.groupId;
+    room.activeTargetGroupId = fastestWinner.groupId;
+
+    const winnerName = room.groups[fastestWinner.groupId]?.name ?? 'Pemain';
+    const timeLabel = fastestWinner.elapsedSeconds.toFixed(1).replace('.', ',');
+    const tierNote =
+      fastestWinner.scoreBreakdown.speedTier === 'KILAT'
+        ? ' • KILAT!'
+        : fastestWinner.scoreBreakdown.speedTier === 'CEPAT'
+          ? ' • CEPAT'
+          : '';
+    room.announcement = `LERES! Tercepat: ${winnerName} (+${fastestWinner.scoreBreakdown.totalAwarded} Poin, ${timeLabel} dtk${tierNote})`;
+  } else {
+    room.phase = 'FEEDBACK_WRONG';
+    room.feedbackResult = 'wrong';
+    room.feedbackElapsed = 0;
+    room.lastScoreBreakdown = null;
+    room.lastFeedbackMessage = isLegacySubmission
+      ? null
+      : (room.currentRichQuestion?.feedbackWrong ?? null);
+
+    const pancerName = newPancerGroupId
+      ? (room.groups[newPancerGroupId]?.name ?? 'Kelompok')
+      : 'Kelompok yang ditunjuk';
+
+    room.announcement =
+      wrongResults.length === 0 && nonSubmitters.length > 0
+        ? `Waktu Habis! ${pancerName} gagal menjawab tepat waktu dan dihukum menjadi PANCER di tengah!`
+        : `SALAH! ${pancerName} salah menjawab dan dihukum menjadi PANCER di tengah lingkaran!`;
+  }
+
   broadcastRoomState(roomCode);
 
-  // Transition back to Jamuran after 3.5s
-  setTimeout(() => {
+  clearFeedbackTimer(roomCode);
+  const timer = setTimeout(() => {
+    feedbackTimers.delete(roomCode);
     resumeJamuranAfterFeedback(roomCode);
   }, 3500);
+  feedbackTimers.set(roomCode, timer);
 }
 
 function resumeJamuranAfterFeedback(roomCode: string) {
+  clearFeedbackTimer(roomCode);
   const room = rooms.get(roomCode);
   if (!room) return;
+  if (room.phase !== 'FEEDBACK_CORRECT' && room.phase !== 'FEEDBACK_WRONG') return;
+
+  // Auto-transition to FINAL_LEADERBOARD when all questions for selected level are completed
+  const levelPool = getQuestionsForLevel(room.selectedLevel || 'ALL');
+  if (levelPool.length > 0 && room.richQuestionIndex >= levelPool.length) {
+    enterFinalLeaderboard(
+      roomCode,
+      'Seluruh soal pada level ini telah selesai! Inilah peringkat akhir!'
+    );
+    return;
+  }
 
   // Next selector group: if previous was correct, target group becomes selector.
   // If wrong, pick next eligible group
@@ -283,6 +356,12 @@ function resumeJamuranAfterFeedback(roomCode: string) {
   room.activeTargetGroupId = null;
   room.feedbackResult = null;
   room.feedbackElapsed = 0;
+  room.lastFeedbackMessage = null;
+  room.lastScoreBreakdown = null;
+  room.lastRoundResults = [];
+  room.roundSubmissions = {};
+  room.questionStartedAt = null;
+  room.turnTimeRemaining = room.maxTurnTime;
   room.commandDialogElapsed = 0;
   room.actionElapsed = 0;
   room.announcement = 'Musik Jamuran dimulai! Berputar membentuk lingkaran!';
@@ -437,6 +516,7 @@ async function startServer() {
 
     // Check if room is now empty
     if (Object.keys(room.players).length === 0) {
+      clearFeedbackTimer(roomCode);
       rooms.delete(roomCode);
       console.log(`Room ${roomCode} dihapus karena semua pemain keluar.`);
       return;
@@ -488,6 +568,9 @@ async function startServer() {
           initialGroups['group-1'].memberIds.push(client.playerId);
         }
 
+        const defaultLevel: JamathLevelSelection = 'ALL';
+        const initialRichQuestions = getQuestionsForLevel(defaultLevel);
+
         const roomState: RoomState = {
           roomCode,
           hostId: client.playerId,
@@ -500,6 +583,10 @@ async function startServer() {
           pancerGroupId: null,
           currentQuestion: SERVER_MATH_QUESTIONS[0],
           questionIndex: 0,
+          selectedLevel: defaultLevel,
+          currentRichQuestion: initialRichQuestions[0] ?? null,
+          richQuestionIndex: 0,
+          lastFeedbackMessage: null,
           numberLineMin: -5,
           numberLineMax: 5,
           numberLineCurrent: SERVER_MATH_QUESTIONS[0].start,
@@ -511,6 +598,10 @@ async function startServer() {
           feedbackResult: null,
           turnTimeRemaining: 45,
           maxTurnTime: 45,
+          questionStartedAt: null,
+          roundSubmissions: {},
+          lastScoreBreakdown: null,
+          lastRoundResults: [],
           announcement: `Room ${roomCode} dibuat. Bagikan kode ini ke teman-temanmu!`,
           roundNumber: 1,
           updatedAt: Date.now()
@@ -617,6 +708,43 @@ async function startServer() {
         break;
       }
 
+      case 'SET_LEVEL': {
+        if (!client.roomCode) return;
+        const room = rooms.get(client.roomCode);
+        if (!room) return;
+
+        if (room.hostId !== client.playerId) {
+          return sendTo(client.ws, {
+            type: 'ERROR',
+            payload: { message: 'Hanya Host yang dapat memilih level soal!' }
+          });
+        }
+
+        if (room.phase !== 'LOBBY') {
+          return sendTo(client.ws, {
+            type: 'ERROR',
+            payload: { message: 'Level hanya dapat diubah saat berada di ruang tunggu (Lobby).' }
+          });
+        }
+
+        const requestedLevel = msg.payload?.level;
+        if (!isValidLevelSelection(requestedLevel)) {
+          return sendTo(client.ws, {
+            type: 'ERROR',
+            payload: { message: 'Pilihan level tidak valid.' }
+          });
+        }
+
+        const levelPool = getQuestionsForLevel(requestedLevel);
+        room.selectedLevel = requestedLevel;
+        room.richQuestionIndex = 0;
+        room.currentRichQuestion = levelPool[0] ?? null;
+        room.lastFeedbackMessage = null;
+        room.announcement = `Host memilih level: ${getLevelDisplayLabel(requestedLevel)}.`;
+        broadcastRoomState(client.roomCode);
+        break;
+      }
+
       case 'START_GAME': {
         if (!client.roomCode) return;
         const room = rooms.get(client.roomCode);
@@ -642,17 +770,27 @@ async function startServer() {
           room.activeSelectorGroupId = filledGroups[0].id;
         }
 
+        clearFeedbackTimer(client.roomCode);
+        const levelPool = getQuestionsForLevel(room.selectedLevel || 'ALL');
         room.phase = 'MUSIC_PLAYING';
         room.roundNumber = 1;
         room.activeTargetGroupId = null;
         room.feedbackResult = null;
         room.feedbackElapsed = 0;
+        room.lastFeedbackMessage = null;
         room.commandDialogElapsed = 0;
         room.actionElapsed = 0;
         room.questionIndex = 0;
         room.currentQuestion = SERVER_MATH_QUESTIONS[0];
+        room.richQuestionIndex = 0;
+        room.currentRichQuestion = levelPool[0] ?? null;
         room.numberLineStart = room.currentQuestion.start;
         room.numberLineCurrent = room.currentQuestion.start;
+        room.turnTimeRemaining = room.maxTurnTime;
+        room.questionStartedAt = null;
+        room.roundSubmissions = {};
+        room.lastScoreBreakdown = null;
+        room.lastRoundResults = [];
         room.announcement = 'Permainan dimulai! Bersiap untuk Jamuran!';
         room.updatedAt = Date.now();
 
@@ -720,13 +858,17 @@ async function startServer() {
           });
         }
 
-        // Transition to MATH_CHALLENGE
+        // Transition to MATH_CHALLENGE (Opsi B: all active groups may answer in the same timer)
         room.activeTargetGroupId = targetGroupId;
         room.phase = 'MATH_CHALLENGE';
         room.numberLineStart = room.currentQuestion.start;
         room.numberLineCurrent = room.currentQuestion.start;
         room.turnTimeRemaining = room.maxTurnTime;
-        room.announcement = `${targetGroup.name} ditunjuk untuk menjawab soal matematika!`;
+        room.questionStartedAt = Date.now();
+        room.roundSubmissions = {};
+        room.lastScoreBreakdown = null;
+        room.lastRoundResults = [];
+        room.announcement = `Tantangan dimulai! Semua kelompok silakan menjawab — 5 detik pertama poin tertinggi!`;
         broadcastRoomState(client.roomCode);
         break;
       }
@@ -758,68 +900,85 @@ async function startServer() {
         const player = room.players[client.playerId];
         if (!player) return;
 
-        // In group mode, only members of the active target group can submit
-        if (room.mode === 'GROUP' && player.groupId !== room.activeTargetGroupId && !player.isHost) {
-          return sendTo(client.ws, {
-            type: 'ERROR',
-            payload: { message: 'Hanya kelompok yang ditunjuk yang berhak mengirimkan jawaban!' }
-          });
-        }
+        const answeredRichQuestion = room.currentRichQuestion;
+        const isLegacySubmission =
+          msg.payload?.answer === undefined && msg.payload?.position !== undefined;
 
-        const submittedPos = msg.payload.position;
-        const isCorrect = submittedPos === room.currentQuestion.answer;
-
-        if (isCorrect) {
-          room.phase = 'FEEDBACK_CORRECT';
-          room.feedbackResult = 'correct';
-          room.feedbackElapsed = 0;
-
-          // Award score to the answering group
-          if (room.activeTargetGroupId && room.groups[room.activeTargetGroupId]) {
-            room.groups[room.activeTargetGroupId].score += 100;
-          }
-
-          // Advance question index EXACTLY once
-          room.questionIndex = (room.questionIndex + 1) % SERVER_MATH_QUESTIONS.length;
-          room.currentQuestion = SERVER_MATH_QUESTIONS[room.questionIndex];
-          room.numberLineStart = room.currentQuestion.start;
-          room.numberLineCurrent = room.currentQuestion.start;
-
-          // Winner becomes next selector group
-          if (room.activeTargetGroupId) {
-            room.activeSelectorGroupId = room.activeTargetGroupId;
-          }
-
-          const targetName = room.activeTargetGroupId ? room.groups[room.activeTargetGroupId].name : 'Pemain';
-          room.announcement = `LERES! Jawaban ${targetName} BENAR! (+100 Poin)`;
-          broadcastRoomState(client.roomCode);
-
-          // Resume after 3.5s
-          setTimeout(() => {
-            resumeJamuranAfterFeedback(client.roomCode!);
-          }, 3500);
-        } else {
-          // WRONG ANSWER
-          room.phase = 'FEEDBACK_WRONG';
-          room.feedbackResult = 'wrong';
-          room.feedbackElapsed = 0;
-
-          // Penalty: target group becomes PANCER in center!
-          if (room.activeTargetGroupId) {
-            room.pancerGroupId = room.activeTargetGroupId;
-            Object.values(room.groups).forEach((g) => {
-              g.isPancer = g.id === room.activeTargetGroupId;
+        if (isLegacySubmission) {
+          // Legacy backward-compatible path (e.g., scripts/test-multiplayer.ts Scenario 9)
+          if (room.mode === 'GROUP' && player.groupId !== room.activeTargetGroupId && !player.isHost) {
+            return sendTo(client.ws, {
+              type: 'ERROR',
+              payload: { message: 'Hanya kelompok yang ditunjuk yang berhak mengirimkan jawaban!' }
             });
           }
+          const groupId = room.activeTargetGroupId || player.groupId || 'group-1';
+          const answeredAt = Date.now();
+          const startedAt = room.questionStartedAt ?? answeredAt;
+          const elapsedMs = Math.max(0, answeredAt - startedAt);
+          const elapsedSeconds = Math.max(0, Math.round((elapsedMs / 1000) * 10) / 10);
+          const isCorrect = msg.payload.position === room.currentQuestion.answer;
+          const submission: RoundSubmission = {
+            groupId,
+            playerId: client.playerId,
+            isCorrect,
+            answeredAt,
+            elapsedMs,
+            elapsedSeconds,
+            scoreBreakdown: isCorrect ? calculateScoreBreakdown(100, elapsedSeconds) : null
+          };
+          room.roundSubmissions[groupId] = submission;
+          finalizeChallengeRound(client.roomCode, true);
+          break;
+        }
 
-          const targetName = room.activeTargetGroupId ? room.groups[room.activeTargetGroupId].name : 'Pemain';
-          room.announcement = `SALAH! ${targetName} salah menjawab dan dihukum menjadi PANCER di tengah lingkaran!`;
+        // Opsi B: every active group may submit exactly 1 rich answer during the same timer
+        const groupId = player.groupId;
+        if (room.mode === 'GROUP' && (!groupId || !room.groups[groupId])) {
+          return sendTo(client.ws, {
+            type: 'ERROR',
+            payload: { message: 'Kamu harus tergabung dalam kelompok untuk mengirim jawaban!' }
+          });
+        }
+        const effectiveGroupId = groupId || player.id;
+        if (room.roundSubmissions[effectiveGroupId]) {
+          return sendTo(client.ws, {
+            type: 'ERROR',
+            payload: { message: 'Kelompokmu sudah mengirim jawaban pada babak ini!' }
+          });
+        }
+        if (!answeredRichQuestion) return;
+
+        const answeredAt = Date.now();
+        const startedAt = room.questionStartedAt ?? answeredAt;
+        const elapsedMs = Math.max(0, answeredAt - startedAt);
+        const elapsedSeconds = Math.max(0, Math.round((elapsedMs / 1000) * 10) / 10);
+        const isCorrect = validateQuestionAnswer(answeredRichQuestion, msg.payload.answer!);
+        const submission: RoundSubmission = {
+          groupId: effectiveGroupId,
+          playerId: client.playerId,
+          isCorrect,
+          answeredAt,
+          elapsedMs,
+          elapsedSeconds,
+          scoreBreakdown: isCorrect
+            ? calculateScoreBreakdown(answeredRichQuestion.basePoints, elapsedSeconds)
+            : null
+        };
+        room.roundSubmissions[effectiveGroupId] = submission;
+
+        const eligibleGroups = Object.values(room.groups).filter((g) => g.memberIds.length > 0);
+        const allSubmitted =
+          eligibleGroups.length > 0 &&
+          eligibleGroups.every((g) => Boolean(room.roundSubmissions[g.id]));
+
+        if (allSubmitted) {
+          finalizeChallengeRound(client.roomCode, false);
+        } else {
+          const groupName = room.groups[effectiveGroupId]?.name ?? player.name;
+          const submittedCount = Object.keys(room.roundSubmissions).length;
+          room.announcement = `${groupName} sudah mengirim jawaban (${submittedCount}/${eligibleGroups.length} kelompok).`;
           broadcastRoomState(client.roomCode);
-
-          // Resume after 3.5s
-          setTimeout(() => {
-            resumeJamuranAfterFeedback(client.roomCode!);
-          }, 3500);
         }
         break;
       }
@@ -852,9 +1011,84 @@ async function startServer() {
             room.announcement = `Giliran ${room.groups[room.activeSelectorGroupId || '']?.name || 'Kelompok Penunjuk'} untuk memilih lawan!`;
           } else {
             room.phase = 'MATH_CHALLENGE';
+            room.turnTimeRemaining = room.maxTurnTime;
+            room.questionStartedAt = Date.now();
+            room.roundSubmissions = {};
+            room.lastScoreBreakdown = null;
+            room.lastRoundResults = [];
           }
           broadcastRoomState(client.roomCode);
         }
+        break;
+      }
+
+      case 'END_GAME': {
+        if (!client.roomCode) return;
+        const room = rooms.get(client.roomCode);
+        if (!room) return;
+
+        if (room.hostId !== client.playerId) {
+          return sendTo(client.ws, {
+            type: 'ERROR',
+            payload: { message: 'Hanya Host yang dapat mengakhiri permainan!' }
+          });
+        }
+
+        if (room.phase === 'LOBBY') return;
+
+        enterFinalLeaderboard(
+          client.roomCode,
+          'Host mengakhiri permainan. Inilah peringkat akhir!'
+        );
+        break;
+      }
+
+      case 'RETURN_TO_LOBBY': {
+        if (!client.roomCode) return;
+        const room = rooms.get(client.roomCode);
+        if (!room) return;
+
+        if (room.hostId !== client.playerId) {
+          return sendTo(client.ws, {
+            type: 'ERROR',
+            payload: { message: 'Hanya Host yang dapat mengembalikan room ke ruang tunggu!' }
+          });
+        }
+
+        clearFeedbackTimer(client.roomCode);
+        const levelPool = getQuestionsForLevel(room.selectedLevel || 'ALL');
+
+        // Reset all group stats while preserving group memberships
+        Object.values(room.groups).forEach((g) => {
+          g.score = 0;
+          g.isPancer = false;
+          g.correctCount = 0;
+          g.fastAnswerCount = 0;
+          g.totalAnswerTimeMs = 0;
+        });
+
+        room.phase = 'LOBBY';
+        room.roundNumber = 1;
+        room.activeTargetGroupId = null;
+        room.pancerGroupId = null;
+        room.feedbackResult = null;
+        room.feedbackElapsed = 0;
+        room.lastFeedbackMessage = null;
+        room.lastScoreBreakdown = null;
+        room.lastRoundResults = [];
+        room.roundSubmissions = {};
+        room.questionStartedAt = null;
+        room.turnTimeRemaining = room.maxTurnTime;
+        room.commandDialogElapsed = 0;
+        room.actionElapsed = 0;
+        room.questionIndex = 0;
+        room.currentQuestion = SERVER_MATH_QUESTIONS[0];
+        room.numberLineStart = room.currentQuestion.start;
+        room.numberLineCurrent = room.currentQuestion.start;
+        room.richQuestionIndex = 0;
+        room.currentRichQuestion = levelPool[0] ?? null;
+        room.announcement = 'Sesi baru siap! Host dapat memilih level lalu menekan Mulai Game.';
+        broadcastRoomState(client.roomCode);
         break;
       }
 

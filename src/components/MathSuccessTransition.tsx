@@ -1,11 +1,12 @@
 import React from 'react';
 import { Award, CheckCircle2, Flame, Sparkles, Trophy } from 'lucide-react';
-import { MathQuestion } from '../types/game';
+import { MathQuestion, ScoreBreakdown } from '../types/game';
 
 interface MathSuccessTransitionProps {
   question: MathQuestion;
   isGroupMode: boolean;
   scoreEarned: number;
+  scoreBreakdown?: ScoreBreakdown | null;
   streak?: number;
   groupName?: string;
   durationSeconds?: number;
@@ -15,10 +16,20 @@ export const MathSuccessTransition: React.FC<MathSuccessTransitionProps> = ({
   question,
   isGroupMode,
   scoreEarned,
+  scoreBreakdown = null,
   streak = 1,
   groupName,
   durationSeconds = 3
 }) => {
+  const formattedElapsed = scoreBreakdown
+    ? scoreBreakdown.elapsedSeconds.toFixed(1).replace('.', ',')
+    : null;
+  const speedTierLabel =
+    scoreBreakdown?.speedTier === 'KILAT'
+      ? 'Kilat'
+      : scoreBreakdown?.speedTier === 'CEPAT'
+        ? 'Cepat'
+        : null;
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 pointer-events-none overflow-hidden animate-transition-curtain">
       {/* Background radial atmosphere */}
@@ -77,24 +88,36 @@ export const MathSuccessTransition: React.FC<MathSuccessTransitionProps> = ({
         </div>
 
         {/* Score & Streak / Team Reward Bar - 10px radius items */}
-        <div className="flex items-center justify-center gap-2 sm:gap-3 w-full text-xs">
-          <div className="flex items-center gap-1.5 px-3 py-1 bg-[#143a34] rounded-[10px] border border-[#f4d7a1]/30 text-[#fff1c7]">
-            <Trophy className="w-3.5 h-3.5 text-[#ffd166]" />
-            <span className="text-slate-300 text-[10px] sm:text-xs">Skor:</span>
-            <span className="font-extrabold text-[#79b85b]">+{scoreEarned} Poin</span>
+        <div className="flex flex-col items-center gap-1.5 w-full text-xs">
+          <div className="flex items-center justify-center flex-wrap gap-2 sm:gap-3 w-full">
+            <div className="flex items-center gap-1.5 px-3 py-1 bg-[#143a34] rounded-[10px] border border-[#f4d7a1]/30 text-[#fff1c7]">
+              <Trophy className="w-3.5 h-3.5 text-[#ffd166]" />
+              <span className="text-slate-300 text-[10px] sm:text-xs">Skor:</span>
+              <span className="font-extrabold text-[#79b85b] tabular-nums">
+                +{scoreBreakdown ? scoreBreakdown.totalAwarded : scoreEarned} Poin
+              </span>
+            </div>
+
+            {isGroupMode && groupName ? (
+              <div className="flex items-center gap-1 px-3 py-1 bg-[#143a34] rounded-[10px] border border-[#79b85b]/40 text-[#ffd166] text-[10px] sm:text-xs font-bold">
+                <span>Kelompok: {groupName}</span>
+              </div>
+            ) : (
+              streak > 1 && (
+                <div className="flex items-center gap-1 px-3 py-1 bg-[#d95d39]/30 rounded-[10px] border border-[#d95d39]/50 text-amber-300 text-[10px] sm:text-xs font-bold">
+                  <Flame className="w-3.5 h-3.5 text-amber-400 fill-amber-400" />
+                  <span>Streak {streak}x!</span>
+                </div>
+              )
+            )}
           </div>
 
-          {isGroupMode && groupName ? (
-            <div className="flex items-center gap-1 px-3 py-1 bg-[#143a34] rounded-[10px] border border-[#79b85b]/40 text-[#ffd166] text-[10px] sm:text-xs font-bold">
-              <span>Kelompok: {groupName}</span>
+          {scoreBreakdown && (
+            <div className="text-[11px] sm:text-xs font-semibold text-[#ffd166] text-center tabular-nums">
+              {scoreBreakdown.speedBonus > 0 && speedTierLabel
+                ? `+${scoreBreakdown.basePoints} Poin Soal + ${scoreBreakdown.speedBonus} Bonus ${speedTierLabel} (${formattedElapsed} dtk) = +${scoreBreakdown.totalAwarded} Poin!`
+                : `+${scoreBreakdown.basePoints} Poin Soal (${formattedElapsed} dtk) = +${scoreBreakdown.totalAwarded} Poin!`}
             </div>
-          ) : (
-            streak > 1 && (
-              <div className="flex items-center gap-1 px-3 py-1 bg-[#d95d39]/30 rounded-[10px] border border-[#d95d39]/50 text-amber-300 text-[10px] sm:text-xs font-bold">
-                <Flame className="w-3.5 h-3.5 text-amber-400 fill-amber-400" />
-                <span>Streak {streak}x!</span>
-              </div>
-            )
           )}
         </div>
 

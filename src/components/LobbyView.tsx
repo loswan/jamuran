@@ -1,9 +1,18 @@
 import React, { useState, useEffect } from 'react';
-import { RoomState } from '../types/game';
+import { RoomState, JAMATH_LEVELS, JamathLevelSelection } from '../types/game';
 import { multiplayerService } from '../services/multiplayerService';
 import { Button, Panel, Badge } from './ui';
-import { Copy, Check, Users, Play, LogOut, Crown, ShieldAlert, Sparkles, UserCheck, Maximize2, Minimize2 } from 'lucide-react';
+import { Copy, Check, Users, Play, LogOut, Crown, ShieldAlert, Sparkles, UserCheck, Maximize2, Minimize2, Layers } from 'lucide-react';
 import { playUIClick } from '../audio/uiSound';
+
+const LEVEL_OPTIONS: { id: JamathLevelSelection; label: string; sub: string }[] = [
+  { id: 'ALL', label: 'Semua Level', sub: '1 → 5' },
+  { id: 1, label: 'Level 1', sub: JAMATH_LEVELS[1].name },
+  { id: 2, label: 'Level 2', sub: JAMATH_LEVELS[2].name },
+  { id: 3, label: 'Level 3', sub: JAMATH_LEVELS[3].name },
+  { id: 4, label: 'Level 4', sub: JAMATH_LEVELS[4].name },
+  { id: 5, label: 'Level 5', sub: JAMATH_LEVELS[5].name },
+];
 
 interface LobbyViewProps {
   roomState: RoomState;
@@ -60,6 +69,14 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
   const handleJoinGroup = (groupId: string) => {
     playUIClick();
     multiplayerService.joinGroup(groupId);
+  };
+
+  const selectedLevel: JamathLevelSelection = roomState.selectedLevel ?? 'ALL';
+
+  const handleSelectLevel = (level: JamathLevelSelection) => {
+    if (!isHost) return;
+    playUIClick();
+    multiplayerService.setLevel(level);
   };
 
   const handleStart = () => {
@@ -252,6 +269,48 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
                     </div>
                     <span className="text-[10px] text-[#b5d48c] truncate max-w-[80px]">{groupName}</span>
                   </div>
+                );
+              })}
+            </div>
+          </Panel>
+
+          {/* Level Selector Panel (Host editable, real-time read-only for other players) */}
+          <Panel variant="card" padding="sm" className="space-y-1.5">
+            <div className="flex items-center justify-between gap-1">
+              <h2 className="text-xs font-bold text-[#fff1c7] flex items-center gap-1.5 font-serif">
+                <Layers className="w-3.5 h-3.5 text-[#ffd166]" /> Level Soal
+              </h2>
+              <span className="text-[10px] text-[#b5d48c]">
+                {isHost ? 'Pilih sebagai Host' : 'Dipilih Host'}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 gap-1.5">
+              {LEVEL_OPTIONS.map((opt) => {
+                const isSelected = selectedLevel === opt.id;
+                return (
+                  <button
+                    key={String(opt.id)}
+                    type="button"
+                    disabled={!isHost}
+                    onClick={() => handleSelectLevel(opt.id)}
+                    className={`min-h-[44px] px-2 py-1 rounded-[10px] border text-left transition-all touch-manipulation ${
+                      isHost ? 'cursor-pointer active:scale-[0.98]' : 'cursor-default'
+                    } ${
+                      isSelected
+                        ? 'bg-[#24564b] border-[#ffd166] text-[#fff1c7] shadow'
+                        : isHost
+                          ? 'bg-[#0f2824] hover:bg-[#1a443e] border-[#f4d7a1]/25 text-slate-300'
+                          : 'bg-[#0f2824]/60 border-white/10 text-slate-400 opacity-70'
+                    }`}
+                  >
+                    <div className={`text-[10px] font-extrabold leading-tight ${isSelected ? 'text-[#ffd166]' : ''}`}>
+                      {opt.label}
+                    </div>
+                    <div className="text-[9px] text-[#b5d48c] truncate leading-tight">
+                      {opt.sub}
+                    </div>
+                  </button>
                 );
               })}
             </div>
