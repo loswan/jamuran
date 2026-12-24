@@ -1210,7 +1210,14 @@ export const JamathGame: React.FC = () => {
         );
         drawBlurredBackgroundOverlay(ctx, w, h);
 
-        if (st.gameState === 'MATH_CHALLENGE' || st.gameState === 'FEEDBACK_CORRECT' || st.gameState === 'FEEDBACK_WRONG') {
+        const isLegacyNumberLineActive =
+          !st.currentRichQuestion || st.currentRichQuestion.format === 'NUMBER_LINE';
+        const shouldDrawNumberLine =
+          st.gameState === 'FEEDBACK_CORRECT' ||
+          st.gameState === 'FEEDBACK_WRONG' ||
+          (st.gameState === 'MATH_CHALLENGE' && isLegacyNumberLineActive);
+
+        if (shouldDrawNumberLine) {
           drawLandscapeMathStage(ctx, w, h, st, deltaTime, currentRoomState, isLandscape);
         }
 
@@ -1450,11 +1457,22 @@ export const JamathGame: React.FC = () => {
               </div>
             )}
 
-          {/* ROW 2: MAIN GAME AREA (Column 1: MathQuestionPanel, Column 2: Jamuran Canvas Arena) */}
+          {/* ROW 2: MAIN GAME AREA (Unified Question Panel + Jamuran Canvas Arena) */}
+          {(() => {
+            const isRichChallengeActive =
+              gameState === 'MATH_CHALLENGE' &&
+              Boolean(activeRichQuestion && activeRichQuestion.format !== 'NUMBER_LINE');
+            return (
           <div className="flex-1 w-full min-h-0 min-w-0 flex flex-row items-stretch p-1 sm:p-2 px-safe gap-3 sm:gap-4 overflow-hidden relative box-border">
-            {/* Column 1: Math Question Panel (Only rendered during Math Challenge & Feedback) */}
+            {/* Column 1: Unified Math Question Panel (Expands responsively when number line is hidden) */}
             {(gameState === 'MATH_CHALLENGE' || gameState === 'FEEDBACK_CORRECT' || gameState === 'FEEDBACK_WRONG') && (
-              <div className="w-[230px] xs:w-[260px] sm:w-[290px] md:w-[330px] max-w-[36%] h-full shrink-0 flex flex-col justify-center box-border z-10">
+              <div
+                className={
+                  isRichChallengeActive
+                    ? 'w-full max-w-2xl mx-auto h-full flex flex-col justify-center box-border z-20'
+                    : 'w-[230px] xs:w-[260px] sm:w-[290px] md:w-[330px] max-w-[36%] h-full shrink-0 flex flex-col justify-center box-border z-10'
+                }
+              >
                 <MathQuestionPanel
                   question={stateRef.current.currentQuestion}
                   richQuestion={activeRichQuestion}
@@ -1490,10 +1508,14 @@ export const JamathGame: React.FC = () => {
               </div>
             )}
 
-            {/* Column 2: Jamuran Arena Canvas Container (Expands to 100% on MENU and Circle phases) */}
+            {/* Column 2: Jamuran Arena Canvas Container (Expands to 100% on MENU/Circle; stays behind blurred backdrop on rich questions) */}
             <div
               ref={canvasContainerRef}
-              className={`flex-1 h-full min-h-0 min-w-0 relative flex items-center justify-center overflow-hidden box-border ${
+              className={`${
+                isRichChallengeActive
+                  ? 'absolute inset-0 m-1 sm:m-2'
+                  : 'flex-1 h-full min-h-0 min-w-0 relative'
+              } flex items-center justify-center overflow-hidden box-border ${
                 gameState !== 'MENU'
                   ? 'rounded-[14px] sm:rounded-[16px] border border-[#f4d7a1]/25 bg-[#0d221e]/50'
                   : ''
@@ -1561,6 +1583,8 @@ export const JamathGame: React.FC = () => {
               )}
             </div>
           </div>
+            );
+          })()}
 
           {/* ROW 3: ANSWER CONTROL PANEL (In normal layout flow, strictly non-overlapping) */}
           {gameState === 'MATH_CHALLENGE' && (!activeRichQuestion || activeRichQuestion.format === 'NUMBER_LINE') && (

@@ -7,10 +7,15 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
-import { RichMathQuestion } from '../types/game';
+import { MathQuestion, RichMathQuestion } from '../types/game';
 
 export interface QuestionCardRendererProps {
-  question: RichMathQuestion;
+  question?: RichMathQuestion | null;
+  legacyQuestion?: MathQuestion | null;
+  contextLabel?: string;
+  phaseBadge?: string;
+  pointsBadge?: number;
+  timerSlot?: React.ReactNode;
   disabled?: boolean;
   onSubmitAnswer: (answerPayload: unknown) => void;
   feedbackStatus?: 'correct' | 'wrong' | null;
@@ -32,13 +37,21 @@ function deterministicRightOrder<T extends { rightId: string }>(
 }
 
 export const QuestionCardRenderer: React.FC<QuestionCardRendererProps> = ({
-  question,
+  question = null,
+  legacyQuestion = null,
+  contextLabel,
+  phaseBadge,
+  pointsBadge,
+  timerSlot,
   disabled = false,
   onSubmitAnswer,
   feedbackStatus = null,
   feedbackCorrect,
   feedbackWrong,
 }) => {
+  const isLegacyMode = !question || question.format === 'NUMBER_LINE';
+  const activeId = question?.id ?? legacyQuestion?.id ?? 0;
+
   // MULTIPLE_CHOICE / TRUE_FALSE highlight
   const [selectedChoice, setSelectedChoice] = useState<string | null>(null);
 
@@ -60,32 +73,32 @@ export const QuestionCardRenderer: React.FC<QuestionCardRendererProps> = ({
   useEffect(() => {
     setSelectedChoice(null);
     setMatches({});
-    setActiveLeftId(question.pairs?.[0]?.leftId ?? null);
+    setActiveLeftId(question?.pairs?.[0]?.leftId ?? null);
 
     const initialGroups: Record<string, string[]> = {};
-    (question.categories ?? []).forEach((cat) => {
+    (question?.categories ?? []).forEach((cat) => {
       initialGroups[cat.id] = [];
     });
     setGroupedItems(initialGroups);
-    setActiveCategoryId(question.categories?.[0]?.id ?? null);
+    setActiveCategoryId(question?.categories?.[0]?.id ?? null);
     setSelectedItemId(null);
 
     setShortInput('');
-    setBlankInputs((question.blanks ?? []).map(() => ''));
-  }, [question.id, question.pairs, question.categories, question.blanks]);
+    setBlankInputs((question?.blanks ?? []).map(() => ''));
+  }, [activeId, question?.pairs, question?.categories, question?.blanks]);
 
   const orderedRightChoices = useMemo(
-    () => deterministicRightOrder(question.pairs ?? []),
-    [question.pairs]
+    () => deterministicRightOrder(question?.pairs ?? []),
+    [question?.pairs]
   );
 
   const pairColorByLeftId = useMemo(() => {
     const map: Record<string, string> = {};
-    (question.pairs ?? []).forEach((pair, idx) => {
+    (question?.pairs ?? []).forEach((pair, idx) => {
       map[pair.leftId] = MATCH_COLORS[idx % MATCH_COLORS.length];
     });
     return map;
-  }, [question.pairs]);
+  }, [question?.pairs]);
 
   const rightToLeftMap = useMemo(() => {
     const map: Record<string, string> = {};
@@ -104,20 +117,20 @@ export const QuestionCardRenderer: React.FC<QuestionCardRendererProps> = ({
   }, [groupedItems]);
 
   const unassignedItems = useMemo(
-    () => (question.items ?? []).filter((item) => !assignedItemIds.has(item.id)),
-    [question.items, assignedItemIds]
+    () => (question?.items ?? []).filter((item) => !assignedItemIds.has(item.id)),
+    [question?.items, assignedItemIds]
   );
 
   const allPairsMatched =
-    (question.pairs?.length ?? 0) > 0 &&
-    Object.keys(matches).length === (question.pairs?.length ?? 0);
+    (question?.pairs?.length ?? 0) > 0 &&
+    Object.keys(matches).length === (question?.pairs?.length ?? 0);
 
   const allItemsGrouped =
-    (question.items?.length ?? 0) > 0 && unassignedItems.length === 0;
+    (question?.items?.length ?? 0) > 0 && unassignedItems.length === 0;
 
   const allBlanksFilled =
-    (question.blanks?.length ?? 0) > 0 &&
-    blankInputs.length === (question.blanks?.length ?? 0) &&
+    (question?.blanks?.length ?? 0) > 0 &&
+    blankInputs.length === (question?.blanks?.length ?? 0) &&
     blankInputs.every((v) => v.trim().length > 0);
 
   const handleSelectChoice = (value: string) => {
@@ -127,7 +140,7 @@ export const QuestionCardRenderer: React.FC<QuestionCardRendererProps> = ({
   };
 
   const handleRightMatchClick = (rightId: string) => {
-    if (disabled || !activeLeftId) return;
+    if (disabled || !activeLeftId || !question) return;
 
     const next: Record<string, string> = { ...matches };
     // Remove any existing pair that used this rightId so pairings stay 1-to-1
@@ -146,13 +159,13 @@ export const QuestionCardRenderer: React.FC<QuestionCardRendererProps> = ({
   };
 
   const handleResetMatches = () => {
-    if (disabled) return;
+    if (disabled || !question) return;
     setMatches({});
     setActiveLeftId(question.pairs?.[0]?.leftId ?? null);
   };
 
   const handleAssignItemToCategory = (itemId: string, categoryId: string) => {
-    if (disabled) return;
+    if (disabled || !question) return;
     setGroupedItems((prev) => {
       const next: Record<string, string[]> = {};
       (question.categories ?? []).forEach((cat) => {
@@ -187,7 +200,7 @@ export const QuestionCardRenderer: React.FC<QuestionCardRendererProps> = ({
     e: React.MouseEvent<HTMLButtonElement>
   ) => {
     e.stopPropagation();
-    if (disabled) return;
+    if (disabled || !question) return;
     setGroupedItems((prev) => {
       const next: Record<string, string[]> = {};
       (question.categories ?? []).forEach((cat) => {
@@ -198,7 +211,7 @@ export const QuestionCardRenderer: React.FC<QuestionCardRendererProps> = ({
   };
 
   const handleResetGrouping = () => {
-    if (disabled) return;
+    if (disabled || !question) return;
     const reset: Record<string, string[]> = {};
     (question.categories ?? []).forEach((cat) => {
       reset[cat.id] = [];
@@ -222,38 +235,81 @@ export const QuestionCardRenderer: React.FC<QuestionCardRendererProps> = ({
     onSubmitAnswer(blankInputs.map((v) => v.trim()));
   };
 
+  if (!question && !legacyQuestion) return null;
+
   const resolvedFeedbackText =
     feedbackStatus === 'correct'
-      ? feedbackCorrect ?? question.feedbackCorrect
+      ? feedbackCorrect ?? question?.feedbackCorrect ?? legacyQuestion?.explanation
       : feedbackStatus === 'wrong'
-        ? feedbackWrong ?? question.feedbackWrong
+        ? feedbackWrong ?? question?.feedbackWrong
         : null;
 
-  const isOperationChain = question.format === 'MULTI_BLANK' && question.id === 28;
+  const resolvedPoints = pointsBadge ?? question?.basePoints ?? 100;
+  const resolvedPhaseBadge =
+    phaseBadge ?? (feedbackStatus ? 'Pembahasan' : 'Tantangan Soal');
+  const resolvedContext =
+    contextLabel ??
+    (question
+      ? `Level ${question.level} · ${question.levelName}`
+      : 'Tantangan Matematika');
+  const resolvedPrompt =
+    isLegacyMode && legacyQuestion ? legacyQuestion.prompt : question?.prompt ?? '';
+  const isOperationChain =
+    question?.format === 'MULTI_BLANK' && question.id === 28;
 
   return (
     <div className="w-full h-full flex flex-col justify-between gap-2 text-[#fff1c7] box-border">
-      {/* Header metadata (unboxed clean typography) */}
-      <div className="flex flex-col gap-1.5 min-w-0">
-        <div className="flex items-center justify-between gap-2 text-[10px] sm:text-[11px] font-semibold tracking-wide text-[#ffd166]">
-          <span className="font-serif truncate">
-            Level {question.level} · {question.levelName}
-          </span>
-          <span className="text-[#b5d48c] tabular-nums whitespace-nowrap shrink-0">
-            {question.basePoints} poin
+      {/* Unified Header: Context, Phase Badge, Points Badge */}
+      <div className="flex flex-col gap-1.5 min-w-0 shrink-0">
+        <div className="flex items-center justify-between gap-1.5 flex-wrap">
+          <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
+            <span className="px-2 py-0.5 rounded-[6px] bg-[#24564b] border border-[#f4d7a1]/45 text-[10px] font-extrabold uppercase tracking-wider text-[#ffd166] whitespace-nowrap">
+              {resolvedPhaseBadge}
+            </span>
+            <span className="text-[10px] sm:text-[11px] font-semibold text-[#f4d7a1] truncate">
+              {resolvedContext}
+            </span>
+          </div>
+          <span className="px-2 py-0.5 rounded-[6px] bg-[#0f2824] border border-[#79b85b]/50 text-[10px] sm:text-[11px] font-extrabold text-[#b5d48c] tabular-nums whitespace-nowrap shrink-0">
+            {resolvedPoints} poin
           </span>
         </div>
 
-        <p className="text-xs sm:text-[13px] text-[#fff1c7] font-semibold leading-snug whitespace-pre-line break-words">
-          {question.prompt}
+        {/* Subtitle level indicator when contextLabel overrides level text */}
+        {question && contextLabel && (
+          <div className="text-[10px] font-semibold tracking-wide text-[#ffd166]/90 font-serif truncate">
+            Level {question.level} · {question.levelName}
+          </div>
+        )}
+
+        {/* Unified Timer Slot */}
+        {timerSlot && <div className="pt-0.5">{timerSlot}</div>}
+
+        {/* Unified Prompt Text */}
+        <p className="text-xs sm:text-sm text-[#fff1c7] font-semibold leading-snug whitespace-pre-line break-words">
+          {resolvedPrompt}
         </p>
       </div>
 
       {/* Format-specific Interactive Area */}
       <div className="flex-1 flex flex-col justify-center min-h-0 py-1">
-        {/* 1. MULTIPLE_CHOICE: 2x2 Grid */}
-        {question.format === 'MULTIPLE_CHOICE' && (
-          <div className="grid grid-cols-2 gap-2">
+        {/* 0. LEGACY NUMBER_LINE Display */}
+        {isLegacyMode && legacyQuestion && (
+          <div className="flex flex-col items-center justify-center gap-2.5 my-auto">
+            <div className="text-2xl xs:text-3xl sm:text-4xl font-extrabold text-white tracking-widest font-mono drop-shadow-[0_2px_4px_rgba(0,0,0,0.5)] bg-[#0d221e]/75 px-4 py-2.5 rounded-[12px] border border-[#f4d7a1]/40 text-center w-full tabular-nums">
+              {legacyQuestion.operation} = ?
+            </div>
+            {feedbackStatus && legacyQuestion.conceptNote && (
+              <div className="w-full bg-[#0f2824]/85 p-2 sm:p-2.5 rounded-[10px] border border-[#b5d48c]/30 text-[10px] sm:text-[11px] text-[#b5d48c] leading-relaxed">
+                {legacyQuestion.conceptNote}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* 1. MULTIPLE_CHOICE: Responsive 1 col on small phones, 2x2 on tablet/desktop */}
+        {!isLegacyMode && question?.format === 'MULTIPLE_CHOICE' && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             {(question.options ?? []).map((opt) => {
               const isSelected = selectedChoice === opt.key;
               return (
@@ -287,7 +343,7 @@ export const QuestionCardRenderer: React.FC<QuestionCardRendererProps> = ({
         )}
 
         {/* 2. TRUE_FALSE: 2 Large Buttons */}
-        {question.format === 'TRUE_FALSE' && (
+        {!isLegacyMode && question?.format === 'TRUE_FALSE' && (
           <div className="grid grid-cols-2 gap-2.5">
             <button
               type="button"
@@ -320,7 +376,7 @@ export const QuestionCardRenderer: React.FC<QuestionCardRendererProps> = ({
         )}
 
         {/* 3. MATCHING: Click-to-Pair */}
-        {question.format === 'MATCHING' && (
+        {!isLegacyMode && question?.format === 'MATCHING' && (
           <div className="flex flex-col gap-2">
             <p className="text-[10px] sm:text-[11px] text-[#b5d48c]">
               Ketuk item kiri, lalu ketuk pasangan yang tepat di kanan.
@@ -418,7 +474,7 @@ export const QuestionCardRenderer: React.FC<QuestionCardRendererProps> = ({
         )}
 
         {/* 4. GROUPING: Clickable Chips + Category Buckets */}
-        {question.format === 'GROUPING' && (
+        {!isLegacyMode && question?.format === 'GROUPING' && (
           <div className="flex flex-col gap-2">
             {/* Unassigned Pool */}
             <div className="flex flex-wrap items-center gap-1.5 p-2 rounded-[10px] bg-[#0f2824]/90 border border-[#f4d7a1]/25 min-h-[48px]">
@@ -525,9 +581,8 @@ export const QuestionCardRenderer: React.FC<QuestionCardRendererProps> = ({
           </div>
         )}
 
-        {/* 5. SHORT_ANSWER & NUMBER_LINE fallback */}
-        {(question.format === 'SHORT_ANSWER' ||
-          question.format === 'NUMBER_LINE') && (
+        {/* 5. SHORT_ANSWER */}
+        {!isLegacyMode && question?.format === 'SHORT_ANSWER' && (
           <form onSubmit={handleShortSubmit} className="flex flex-col gap-2">
             <label className="text-[11px] font-semibold text-[#b5d48c]">
               Jawabanmu
@@ -553,7 +608,7 @@ export const QuestionCardRenderer: React.FC<QuestionCardRendererProps> = ({
         )}
 
         {/* 6. MULTI_BLANK (Operation Chain No. 28 & Fill-in Sentence No. 38) */}
-        {question.format === 'MULTI_BLANK' && (
+        {!isLegacyMode && question?.format === 'MULTI_BLANK' && (
           <form onSubmit={handleMultiBlankSubmit} className="flex flex-col gap-2.5">
             {isOperationChain ? (
               <div className="flex flex-wrap items-center justify-center gap-1.5 sm:gap-2 p-2.5 rounded-[10px] bg-[#0f2824]/90 border border-[#f4d7a1]/30">

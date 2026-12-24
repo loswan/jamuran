@@ -389,82 +389,44 @@ export const MathQuestionPanel: React.FC<MathQuestionPanelProps> = ({
   submittedGroupCount = 0,
   totalEligibleGroups = 0
 }) => {
-  if (richQuestion && richQuestion.format !== 'NUMBER_LINE') {
-    return (
-      <div className="w-full h-full flex flex-col justify-between p-2.5 sm:p-3.5 bg-[#183d38]/95 backdrop-blur-md rounded-[16px] border-[1.5px] border-[#f4d7a1]/60 shadow-xl overflow-y-auto box-border text-[#fff1c7]">
-        {isChallengeActive && (
-          <SpeedTimerStrip
-            elapsedSeconds={elapsedSeconds}
-            turnTimeRemaining={turnTimeRemaining}
-            maxTurnTime={maxTurnTime}
-            isGroupMode={isGroupMode}
-            hasSubmitted={hasSubmitted}
-            submittedGroupCount={submittedGroupCount}
-            totalEligibleGroups={totalEligibleGroups}
-          />
-        )}
-        {isGroupMode && targetGroupName && (
-          <div className="flex items-center justify-end pb-1">
-            <span className="px-2 py-0.5 rounded-[6px] bg-[#24564b] border border-[#f4d7a1]/40 text-[10px] text-[#ffd166] font-bold">
-              {targetGroupName}
-            </span>
-          </div>
-        )}
-        <QuestionCardRenderer
-          question={richQuestion}
-          disabled={disabled}
-          onSubmitAnswer={(payload) => onSubmitRichAnswer?.(payload)}
-          feedbackStatus={feedbackStatus}
-          feedbackCorrect={feedbackCorrect}
-          feedbackWrong={feedbackWrong}
-        />
-      </div>
-    );
-  }
+  if (!richQuestion && !question) return null;
 
-  if (!question) return null;
+  const phaseBadge = feedbackStatus
+    ? 'Pembahasan'
+    : isGroupMode
+      ? 'Tantangan Kelompok'
+      : 'Tantangan Soal';
+
+  const contextLabel = isGroupMode
+    ? targetGroupName || 'Semua Kelompok'
+    : 'Mode Individu';
+
+  const timerSlot = isChallengeActive ? (
+    <SpeedTimerStrip
+      elapsedSeconds={elapsedSeconds}
+      turnTimeRemaining={turnTimeRemaining}
+      maxTurnTime={maxTurnTime}
+      isGroupMode={isGroupMode}
+      hasSubmitted={hasSubmitted}
+      submittedGroupCount={submittedGroupCount}
+      totalEligibleGroups={totalEligibleGroups}
+    />
+  ) : undefined;
 
   return (
     <div className="w-full h-full flex flex-col justify-between p-2.5 sm:p-3.5 bg-[#183d38]/95 backdrop-blur-md rounded-[16px] border-[1.5px] border-[#f4d7a1]/60 shadow-xl overflow-y-auto box-border text-[#fff1c7]">
-      {isChallengeActive && (
-        <SpeedTimerStrip
-          elapsedSeconds={elapsedSeconds}
-          turnTimeRemaining={turnTimeRemaining}
-          maxTurnTime={maxTurnTime}
-          isGroupMode={isGroupMode}
-          hasSubmitted={hasSubmitted}
-          submittedGroupCount={submittedGroupCount}
-          totalEligibleGroups={totalEligibleGroups}
-        />
-      )}
-      {/* Header section with title and optional target group badge */}
-      <div className="flex flex-col pt-1 sm:pt-1.5">
-        <div className="flex items-center justify-between gap-1.5 flex-wrap">
-          <span className="text-[11px] sm:text-xs font-black tracking-wider text-[#ffd166] uppercase font-serif">
-            TANTANGAN MATEMATIKA
-          </span>
-          {isGroupMode && targetGroupName && (
-            <span className="px-2 py-0.5 rounded-[6px] bg-[#24564b] border border-[#f4d7a1]/40 text-[10px] text-[#ffd166] font-bold">
-              {targetGroupName}
-            </span>
-          )}
-        </div>
-        <p className="mt-2 sm:mt-2.5 pt-0.5 sm:pt-1 text-xs sm:text-[13px] text-[#fff1c7] font-semibold leading-snug">
-          {question.prompt}
-        </p>
-      </div>
-
-      {/* Dominant formula display */}
-      <div className="my-auto py-2 flex flex-col items-center justify-center">
-        <div className="text-2xl xs:text-3xl sm:text-4xl font-extrabold text-white tracking-widest font-mono drop-shadow-[0_2px_4px_rgba(0,0,0,0.5)] bg-[#0d221e]/75 px-4 py-2 rounded-[12px] border border-[#f4d7a1]/40 text-center w-full">
-          {question.operation} = ?
-        </div>
-      </div>
-
-      {/* Concept note / guidance */}
-      <div className="bg-[#0f2824]/85 p-2 sm:p-2.5 rounded-[10px] border border-[#b5d48c]/30 text-[10px] sm:text-[11px] text-[#b5d48c] leading-relaxed">
-        {question.conceptNote}
-      </div>
+      <QuestionCardRenderer
+        question={richQuestion}
+        legacyQuestion={question}
+        contextLabel={contextLabel}
+        phaseBadge={phaseBadge}
+        timerSlot={timerSlot}
+        disabled={disabled}
+        onSubmitAnswer={(payload) => onSubmitRichAnswer?.(payload)}
+        feedbackStatus={feedbackStatus}
+        feedbackCorrect={feedbackCorrect}
+        feedbackWrong={feedbackWrong}
+      />
     </div>
   );
 };
